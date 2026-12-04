@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `PGS_ShapeBoolean.overlapRegions()` no longer throws a `ClassCastException` when inputs share boundary runs or touch at points.
 * `PGS_Contour.distanceTree()` no longer throws a `NullPointerException` on a disconnected mesh; vertices that cannot be reached from the source are omitted.
 * `PGS_Optimisation.maximumInscribedAARectangle()` no longer throws on shapes with negative coordinates.
+* `PGS_Construction.createSuperShape()` now returns a closed polygon (previously an open path), and its outermost point now lies at exactly `radius`.
+* `PGS_Morphology.interpolate()` now returns a polygon (previously a closed line). It also accepts closed lines as input.
 
 ## **2.2** *(2026-04-06)*
 

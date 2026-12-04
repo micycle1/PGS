@@ -244,4 +244,20 @@ class PGS_MorphologyTests {
 		PShape closedContours = PGS_Contour.distanceField(PGS_Construction.createCircle(500, 500, 300), 30);
 		assertFalse(PGS_Conversion.fromPShape(PGS_Morphology.smoothGaussian(closedContours, 8)).isEmpty());
 	}
+
+	@Test
+	void testInterpolateReturnsPolygonAndChains() {
+		PShape square = PGS_Construction.createRect(300, 300, 400, 400, 0);
+		PShape circle = PGS_Construction.createCircle(500, 500, 220);
+		PShape star = PGS_Construction.createStar(500, 500, 5, 100, 250, 1);
+
+		PShape tween = PGS_Morphology.interpolate(square, circle, 0.5);
+		assertTrue(PGS_Conversion.fromPShape(tween) instanceof Polygon);
+		assertTrue(PGS_ShapePredicates.area(tween) > 0);
+
+		// the output can be fed back in
+		PShape chained = PGS_Morphology.interpolate(tween, star, 0.5);
+		assertTrue(PGS_Conversion.fromPShape(chained) instanceof Polygon);
+		assertTrue(PGS_ShapePredicates.area(chained) > 0);
+	}
 }

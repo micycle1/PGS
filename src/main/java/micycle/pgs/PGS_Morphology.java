@@ -1105,10 +1105,28 @@ public final class PGS_Morphology {
 	 *           interpolation.
 	 */
 	public static PShape interpolate(List<PShape> shapes, double interpolationFactor) {
-		var rings = shapes.stream().map(s -> ((Polygon) fromPShape(s)).getExteriorRing()).toArray(LinearRing[]::new);
+		var rings = shapes.stream().map(PGS_Morphology::exteriorRing).toArray(LinearRing[]::new);
 		NewtonThieleRingMorpher m = new NewtonThieleRingMorpher(rings);
 		var tween = m.interpolate(interpolationFactor);
-		return toPShape(tween);
+		return toPShape(GEOM_FACTORY.createPolygon(tween));
+	}
+
+	/**
+	 * Returns the exterior ring of a shape to morph: the shell of a polygon (or of
+	 * a single-polygon collection), or a closed line as a ring.
+	 */
+	private static LinearRing exteriorRing(PShape shape) {
+		Geometry g = fromPShape(shape);
+		if (g.getNumGeometries() == 1) {
+			g = g.getGeometryN(0);
+		}
+		if (g instanceof Polygon p) {
+			return p.getExteriorRing();
+		}
+		if (g instanceof LineString l && l.isClosed() && l.getNumPoints() >= 4) {
+			return GEOM_FACTORY.createLinearRing(l.getCoordinateSequence());
+		}
+		throw new IllegalArgumentException("interpolate() requires single polygons, but got a " + g.getGeometryType());
 	}
 
 	/**
@@ -1135,7 +1153,7 @@ public final class PGS_Morphology {
 	 * @see #interpolate(PShape, PShape, double)
 	 */
 	public static PShape interpolate(List<PShape> shapes, int frames) {
-		var rings = shapes.stream().map(s -> ((Polygon) fromPShape(s)).getExteriorRing()).toArray(LinearRing[]::new);
+		var rings = shapes.stream().map(PGS_Morphology::exteriorRing).toArray(LinearRing[]::new);
 		NewtonThieleRingMorpher m = new NewtonThieleRingMorpher(rings);
 
 		final double fraction = 1d / (frames - 1);

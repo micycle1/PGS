@@ -212,37 +212,35 @@ public class PGS_Construction {
 	 */
 	public static PShape createSuperShape(double centerX, double centerY, double radius, double m, double n1, double n2, double n3) {
 		// http://paulbourke.net/geometry/supershape/
+		final int points = 180;
+		final double angleInc = Math.PI * 2 / points;
+		final double[] radii = new double[points];
+		double maxR = 0;
+		for (int i = 0; i < points; i++) {
+			final double angle = i * angleInc;
+			double t1 = Math.pow(Math.abs(FastMath.cos(m * angle / 4)), n2);
+			double t2 = Math.pow(Math.abs(FastMath.sin(m * angle / 4)), n3);
+			double r = Math.pow(t1 + t2, 1 / n1);
+			radii[i] = Double.isFinite(r) ? r : 0;
+			maxR = Math.max(maxR, radii[i]);
+		}
+
 		PShape shape = new PShape(PShape.PATH);
 		shape.setFill(true);
 		shape.setFill(Colors.WHITE);
 		shape.beginShape();
-
-		final int points = 180;
-		final double angleInc = Math.PI * 2 / points;
-		double angle = 0;
-		while (angle < Math.PI * 2) {
-			double r;
-			double t1, t2;
-
-			t1 = FastMath.cos(m * angle / 4);
-			t1 = Math.abs(t1);
-			t1 = Math.pow(t1, n2);
-
-			t2 = FastMath.sin(m * angle / 4);
-			t2 = Math.abs(t2);
-			t2 = Math.pow(t2, n3);
-
-			r = Math.pow(t1 + t2, 1 / n1);
-			if (Math.abs(r) != 0) {
-				r *= radius; // multiply r (0...1) by (max) radius
-				// r = radius/r;
-				shape.vertex((float) (centerX + r * FastMath.cos(angle)), (float) (centerY + r * FastMath.sin(angle)));
+		if (maxR > 0) {
+			// scale so that the outermost point lies at exactly radius
+			final double scale = radius / maxR;
+			for (int i = 0; i < points; i++) {
+				if (radii[i] != 0) {
+					final double angle = i * angleInc;
+					final double r = radii[i] * scale;
+					shape.vertex((float) (centerX + r * FastMath.cos(angle)), (float) (centerY + r * FastMath.sin(angle)));
+				}
 			}
-
-			angle += angleInc;
 		}
-
-		shape.endShape();
+		shape.endShape(PConstants.CLOSE); // a closed path, so PGS treats it as a polygon
 		return shape;
 	}
 

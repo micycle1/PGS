@@ -117,4 +117,21 @@ class PGS_ConstructionTests {
 		assertTrue(PGS_ShapePredicates.area(sc) > 0);
 	}
 
+	@Test
+	void testCreateSuperShapeIsPolygonWithMaxRadius() {
+		double[][] params = { { 5, 1, 1, 1 }, { 3, 4.5, 10, 10 }, { 8, 0.5, 0.5, 8 } };
+		for (double[] p : params) {
+			PShape s = PGS_Construction.createSuperShape(500, 500, 200, p[0], p[1], p[2], p[3]);
+			var g = PGS_Conversion.fromPShape(s);
+			assertTrue(g instanceof org.locationtech.jts.geom.Polygon, "not a polygon: " + g.getGeometryType());
+			assertTrue(g.isValid());
+			assertTrue(g.getArea() > 0);
+			double maxR = 0;
+			for (var c : g.getCoordinates()) {
+				maxR = Math.max(maxR, Math.hypot(c.x - 500, c.y - 500));
+			}
+			assertEquals(200, maxR, 1e-3); // radius is the outermost point
+		}
+	}
+
 }
