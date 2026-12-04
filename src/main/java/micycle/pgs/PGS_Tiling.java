@@ -13,6 +13,8 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.Polygon;
+import org.locationtech.jts.geom.util.GeometryFixer;
+import org.locationtech.jts.geom.util.PolygonExtracter;
 import org.locationtech.jts.operation.overlayng.RingClipper;
 import org.locationtech.jts.operation.polygonize.Polygonizer;
 import org.locationtech.jts.operation.union.UnaryUnionOp;
@@ -21,6 +23,9 @@ import micycle.pgs.color.Colors;
 import micycle.pgs.commons.AztecDiamond;
 import micycle.pgs.commons.DoyleSpiral;
 import micycle.pgs.commons.HatchTiling;
+import micycle.pgs.commons.NoisePlanePartition;
+import micycle.pgs.commons.NoisePlanePartition.PartitionParams;
+import micycle.pgs.commons.NoisePlanePartition.SimplexParams;
 import micycle.pgs.commons.PEdge;
 import micycle.pgs.commons.PenroseTiling;
 import micycle.pgs.commons.RectangularSubdivision;
@@ -374,6 +379,151 @@ public final class PGS_Tiling {
 		polygonizer.setCheckRingsValid(false);
 		polygonizer.add(UnaryUnionOp.union(polys));
 		return PGS_Conversion.toPShape(polygonizer.getPolygons());
+	}
+
+	/**
+	 * Divides the plane into organic, marbled regions by recursively splitting it
+	 * along curves that follow a simplex-noise direction field.
+	 * <p>
+	 * Starting from the whole plane, each region is split in two by a curve traced
+	 * through the noise field, alternating between roughly horizontal and roughly
+	 * vertical splits at each level. A region stops splitting once it reaches the
+	 * maximum depth or becomes too small or too thin. The result resembles marbled
+	 * paper or a stretched, flowing tessellation of a few hundred cells.
+	 * <p>
+	 * The defaults are scaled to the plane's dimensions, so the result looks the
+	 * same at any size: a noise feature size of 30% of the shorter side, 2 octaves,
+	 * a maximum depth of 9 (up to 512 cells), a maximum thinness of 18 and a
+	 * minimum cell size of 3% of the shorter side. The cells cover the plane
+	 * without overlapping. Cells that would pinch into lobes touching at a
+	 * single point are returned as separate cells, so every cell is a valid
+	 * polygon.
+	 *
+	 * @param width  the width of the plane
+	 * @param height the height of the plane
+	 * @param seed   the random seed for the noise field (results are
+	 *               reproducible)
+	 * @return a GROUP PShape, where each child shape is one cell of the division
+	 * @see #noiseFieldDivision(double, double, double, int, int, double, double,
+	 *      long)
+	 * @since 2.3
+	 */
+	public static PShape noiseFieldDivision(double width, double height, long seed) {
+		final double minDim = Math.min(width, height);
+		return noiseFieldDivision(width, height, 0.3 * minDim, 2, 9, 18, 0.03 * minDim, seed);
+	}
+
+	/**
+	 * Divides the plane into organic, marbled regions by recursively splitting it
+	 * along curves that follow a simplex-noise direction field, with control over
+	 * the noise field and the stopping rules.
+	 * <p>
+	 * Starting from the whole plane, each region is split in two by a curve traced
+	 * through the noise field, alternating between roughly horizontal and roughly
+	 * vertical splits at each level. A region stops splitting once it reaches
+	 * {@code maxDepth}, becomes thinner than {@code maxThinness}, or becomes
+	 * smaller than {@code minCellSize}.
+	 * <p>
+	 * The cells cover the plane without overlapping. Cells that would pinch into
+	 * lobes touching at a single point are returned as separate cells, so every
+	 * cell is a valid polygon (at the float precision of PShape vertices).
+	 *
+	 * @param width       the width of the plane
+	 * @param height      the height of the plane
+	 * @param featureSize the approximate distance over which the noise field
+	 *                    changes direction. Smaller values give tighter swirls;
+	 *                    larger values give broad, sweeping flows. Must be
+	 *                    positive. 30% of the plane's shorter side is a good
+	 *                    starting point.
+	 * @param octaves     the number of noise octaves to combine (at least 1). More
+	 *                    octaves add finer wobble to the split curves.
+	 * @param maxDepth    the maximum recursion depth. The division has at most
+	 *                    2<sup>maxDepth</sup> cells; around 9 to 12 is typical.
+	 * @param maxThinness the thinness, as {@code perimeter / sqrt(area)}, above
+	 *                    which a cell is not split further. A square is 4 and a
+	 *                    circle about 3.5; values below 4 prevent almost all
+	 *                    splits. Low values (e.g. 8) leave large unsplit regions
+	 *                    beside dense ones; high values (e.g. 40) split elongated
+	 *                    cells further, giving a more uniform texture.
+	 * @param minCellSize the minimum cell size: a cell whose bounding box is
+	 *                    narrower than this, or whose area is below
+	 *                    {@code 2 * minCellSize²}, is not split further. Use 0 to
+	 *                    rely on the other limits only.
+	 * @param seed        the random seed for the noise field (results are
+	 *                    reproducible)
+	 * @return a GROUP PShape, where each child shape is one cell of the division
+	 * @see #noiseFieldDivision(double, double, long)
+	 * @since 2.3
+	 */
+	public static PShape noiseFieldDivision(double width, double height, double featureSize, int octaves, int maxDepth, double maxThinness,
+			double minCellSize, long seed) {
+		if (featureSize <= 0) {
+			throw new IllegalArgumentException("featureSize must be positive");
+		}
+		if (octaves < 1) {
+			throw new IllegalArgumentException("octaves must be at least 1");
+		}
+		final SimplexParams sp = new SimplexParams(featureSize, featureSize, octaves);
+		/*
+		 * The trace step is relative to the longest side, so a split curve (traced in
+		 * at most 1000 steps) can always cross the plane.
+		 */
+		final double curveStep = 0.002 * Math.max(width, height);
+		final double minSide = Math.max(0, minCellSize);
+		final PartitionParams pp = new PartitionParams(Math.max(0, maxDepth), 2 * minSide * minSide, maxThinness, curveStep, minSide);
+		final NoisePlanePartition npp = new NoisePlanePartition(width, height, seed, sp, pp);
+
+		final List<Geometry> cells = new ArrayList<>();
+		for (Polygon cell : npp.partitionParallel()) {
+			/*
+			 * Validate at float precision (as stored by PShape): nearly parallel split
+			 * curves can come closer than float precision, so a cell that is valid in
+			 * double precision may self-intersect once converted.
+			 */
+			roundToFloat(cell);
+			if (cell.isValid()) {
+				cells.add(cell);
+			} else {
+				// a split curve can pass through a narrow neck, pinching a cell into
+				// lobes that touch at a point; split such cells into valid lobes
+				for (Object part : PolygonExtracter.getPolygons(GeometryFixer.fix(cell))) {
+					final Polygon p = (Polygon) part;
+					roundToFloat(p);
+					if (!p.isEmpty() && p.isValid()) {
+						cells.add(p);
+					}
+				}
+			}
+		}
+
+		PShape division = toPShape(cells);
+		division = PGS_Conversion.setAllFillColor(division, Colors.WHITE);
+		division = PGS_Conversion.setAllStrokeColor(division, Colors.PINK, 2);
+		return division;
+	}
+
+	/**
+	 * Rounds a geometry's coordinates, in place, to float precision (the precision
+	 * of PShape vertices).
+	 */
+	private static void roundToFloat(Geometry g) {
+		g.apply(new org.locationtech.jts.geom.CoordinateSequenceFilter() {
+			@Override
+			public void filter(org.locationtech.jts.geom.CoordinateSequence seq, int i) {
+				seq.setOrdinate(i, 0, (float) seq.getX(i));
+				seq.setOrdinate(i, 1, (float) seq.getY(i));
+			}
+
+			@Override
+			public boolean isDone() {
+				return false;
+			}
+
+			@Override
+			public boolean isGeometryChanged() {
+				return true;
+			}
+		});
 	}
 
 	/**
