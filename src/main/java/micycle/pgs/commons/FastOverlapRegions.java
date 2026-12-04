@@ -110,8 +110,9 @@ public class FastOverlapRegions {
 				}
 
 				// compute the real intersection
-				Geometry inter = OverlayNG.overlay(a, b, OverlayNG.INTERSECTION); // polygonal
-				if (!inter.isEmpty()) {
+				Geometry inter = OverlayNG.overlay(a, b, OverlayNG.INTERSECTION);
+				inter = polygonalPart(inter); // inputs that touch also give lines/points
+				if (inter != null) {
 					builder.add(new IntersectPatch(patchId.getAndIncrement(), inter));
 				}
 
@@ -120,6 +121,28 @@ public class FastOverlapRegions {
 		}).toList();
 
 		return allPairwiseIntersections;
+	}
+
+	/**
+	 * Returns the polygonal components of an overlay result: the geometry itself if
+	 * it is already polygonal, a Polygon or MultiPolygon of its polygons if it is a
+	 * mixed collection (e.g. when the inputs share boundary runs or touch at
+	 * points), or null if it has no area.
+	 */
+	@SuppressWarnings("unchecked")
+	private Geometry polygonalPart(Geometry g) {
+		if (g.isEmpty()) {
+			return null;
+		}
+		if (g instanceof Polygonal) {
+			return g;
+		}
+		List<Polygon> polygons = PolygonExtracter.getPolygons(g);
+		polygons.removeIf(Geometry::isEmpty);
+		if (polygons.isEmpty()) {
+			return null;
+		}
+		return polygons.size() == 1 ? polygons.get(0) : factory.createMultiPolygon(polygons.toArray(new Polygon[0]));
 	}
 
 	/**

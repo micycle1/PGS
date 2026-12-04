@@ -189,4 +189,16 @@ class PGS_ShapeBooleanTests {
 		return s;
 	}
 
+	@Test
+	void testOverlapRegionsTouchingInputs() {
+		// a and b share an edge, so the a∩b overlay is a line, not a polygon
+		PShape a = createSquare(0, 0, 100);
+		PShape b = createSquare(100, 0, 100);
+		PShape c = createSquare(50, 50, 100);
+		PShape merged = PGS_ShapeBoolean.overlapRegions(List.of(a, b, c), true);
+		assertEquals(5000, PGS_ShapePredicates.area(merged), 1e-6);
+		PShape pairwise = PGS_ShapeBoolean.overlapRegions(List.of(a, b, c), false);
+		assertEquals(5000, PGS_ShapePredicates.area(pairwise), 1e-6);
+	}
+
 }

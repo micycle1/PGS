@@ -229,4 +229,19 @@ class PGS_MorphologyTests {
 		assertTrue(outArea0 < originalAreas[0], "Polygon 0 area should decrease " + messagePrefix);
 		assertTrue(outArea1 < originalAreas[1], "Polygon 1 area should decrease " + messagePrefix);
 	}
+	@Test
+	void testSmoothGaussianClosedLineString() {
+		// a closed LineString (not a LinearRing), as emitted by contouring/line merging
+		Coordinate[] cs = new Coordinate[101];
+		for (int i = 0; i < 100; i++) {
+			cs[i] = new Coordinate(500 + 200 * Math.cos(i * Math.PI / 50), 500 + 150 * Math.sin(i * Math.PI / 50));
+		}
+		cs[100] = cs[0];
+		var smoothed = micycle.pgs.commons.GaussianLineSmoothing.get(GF.createLineString(cs), 10);
+		assertTrue(smoothed.isClosed());
+		assertTrue(smoothed.getNumPoints() > 4);
+
+		PShape closedContours = PGS_Contour.distanceField(PGS_Construction.createCircle(500, 500, 300), 30);
+		assertFalse(PGS_Conversion.fromPShape(PGS_Morphology.smoothGaussian(closedContours, 8)).isEmpty());
+	}
 }

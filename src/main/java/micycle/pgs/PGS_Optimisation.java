@@ -23,6 +23,7 @@ import org.locationtech.jts.algorithm.construct.MaximumInscribedCircle;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.CoordinateList;
 import org.locationtech.jts.geom.Envelope;
+import org.locationtech.jts.geom.util.AffineTransformation;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.LineString;
 import org.locationtech.jts.geom.Location;
@@ -257,11 +258,23 @@ public final class PGS_Optimisation {
 	 */
 	public static PShape maximumInscribedAARectangle(PShape shape, boolean fast) {
 		double f = fast ? 5 : 2;
-		final MaximumInscribedAARectangle mir = new MaximumInscribedAARectangle(fromPShape(shape), f);
+		Geometry g = fromPShape(shape);
+		if (g.isEmpty()) {
+			return new PShape(PShape.GEOMETRY);
+		}
+		/*
+		 * The search works on a non-negative integer grid, so move the shape's
+		 * envelope to start one grid cell from the origin and move the result back.
+		 */
+		final Envelope env = g.getEnvelopeInternal();
+		final double ox = env.getMinX() - f;
+		final double oy = env.getMinY() - f;
+		g = AffineTransformation.translationInstance(-ox, -oy).transform(g);
+		final MaximumInscribedAARectangle mir = new MaximumInscribedAARectangle(g, f);
 		int[] r = mir.getInscribedRectangle();
 
 		final GeometricShapeFactory shapeFactory = new GeometricShapeFactory();
-		shapeFactory.setCentre(new Coordinate((r[0] + r[2] / 2d) * f, (r[1] + r[3] / 2d) * f));
+		shapeFactory.setCentre(new Coordinate((r[0] + r[2] / 2d) * f + ox, (r[1] + r[3] / 2d) * f + oy));
 		shapeFactory.setWidth(r[2] * f);
 		shapeFactory.setHeight(r[3] * f);
 		return toPShape(shapeFactory.createRectangle());

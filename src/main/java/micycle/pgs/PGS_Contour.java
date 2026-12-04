@@ -122,16 +122,78 @@ public final class PGS_Contour {
 	public static PShape medialAxis(PShape shape, double axialThreshold, double distanceThreshold, double areaThreshold) {
 		final Geometry g = fromPShape(shape);
 		final MedialAxis m = new MedialAxis(g);
-		var medialEdges = m.getPrunedEdges(axialThreshold, distanceThreshold, areaThreshold);
-		var medialSegments = medialEdges.stream().map(e -> {
-			var head = e.head.position;
-			var tail = e.tail.position;
-			if (head.equals2D(tail)) {
-				return null;
-			}
-			return new PEdge(head.x, head.y, tail.x, tail.y);
-		}).filter(Objects::nonNull).toList();
+		var medialSegments = prunedMedialSegments(m, axialThreshold, distanceThreshold, areaThreshold);
 		return PGS_SegmentSet.dissolve(medialSegments);
+	}
+
+	/**
+	 * Prunes a medial axis tree, as {@code MedialAxis.getPrunedEdges()} does, and
+	 * returns the surviving edges as non-degenerate segments.
+	 * <p>
+	 * This tolerates degenerate trees that make the library method fail: adjacent
+	 * disks sharing a centre (cocircular vertices, common on circles, ellipses and
+	 * other regular shapes) have a 0/0 = NaN axial gradient, which would otherwise
+	 * make the whole axis be pruned; and trees whose disks all share the root's
+	 * centre (e.g. a rectangle) have no furthest node, which would otherwise throw
+	 * a NullPointerException.
+	 */
+	private static List<PEdge> prunedMedialSegments(MedialAxis m, double axialThreshold, double distanceThreshold, double areaThreshold) {
+		final MedialDisk root = m.getRoot();
+		if (root == null) {
+			return List.of();
+		}
+
+		// Gather the statistics used to map the thresholds, ignoring NaN gradients.
+		double minAxial = Double.POSITIVE_INFINITY;
+		double maxAxial = Double.NEGATIVE_INFINITY;
+		double maxDistance = 0;
+		final java.util.ArrayDeque<MedialDisk> stack = new java.util.ArrayDeque<>();
+		stack.add(root);
+		while (!stack.isEmpty()) {
+			final MedialDisk d = stack.pop();
+			for (MedialDisk c : d.children) {
+				if (Double.isFinite(c.axialGradient)) {
+					minAxial = Math.min(minAxial, c.axialGradient);
+					maxAxial = Math.max(maxAxial, c.axialGradient);
+				}
+				maxDistance = Math.max(maxDistance, c.distance);
+				stack.add(c);
+			}
+		}
+		if (minAxial > maxAxial) { // no finite gradients
+			minAxial = 0;
+			maxAxial = 0;
+		}
+
+		double a = Math.min(1, Math.max(0, axialThreshold));
+		a = a * a * a; // make 0...1 more linear
+		final double mappedAxial = minAxial + (maxAxial - minAxial) * a;
+
+		final double mappedDistance = maxDistance * (1 - Math.min(1, Math.max(0, distanceThreshold)));
+
+		m.calcFeatureArea();
+		double ar = Math.min(1, Math.max(0, areaThreshold));
+		ar = ar * ar * ar; // make 0...1 more linear
+		final double mappedArea = ar * root.featureArea;
+
+		final List<PEdge> out = new ArrayList<>();
+		stack.add(root);
+		while (!stack.isEmpty()) {
+			final MedialDisk live = stack.pop();
+			for (MedialDisk child : live.children) {
+				// a NaN gradient (zero-length edge) never prunes on its own
+				final boolean axialOk = !(child.axialGradient < mappedAxial);
+				if (axialOk && child.distance <= mappedDistance && child.featureArea >= mappedArea) {
+					stack.add(child);
+					final var head = live.position;
+					final var tail = child.position;
+					if (!head.equals2D(tail)) {
+						out.add(new PEdge(head.x, head.y, tail.x, tail.y));
+					}
+				}
+			}
+		}
+		return out;
 	}
 
 	/**
@@ -768,7 +830,9 @@ public final class PGS_Contour {
 	 *                <p>
 	 * @return A PShape object representing the tree of shortest paths from the
 	 *         start point to all other vertices in the mesh. The paths are
-	 *         constrained by the mesh's edge connectivity.
+	 *         constrained by the mesh's edge connectivity. If the mesh is
+	 *         disconnected, vertices that cannot be reached from the start point
+	 *         are omitted.
 	 * @since 2.1
 	 */
 	public static PShape distanceTree(PShape mesh, PVector source, boolean flatten) {
@@ -778,16 +842,18 @@ public final class PGS_Contour {
 		final PVector sourceActual = PGS_Optimisation.closestPoint(g.vertexSet(), source);
 		var paths = spa.getPaths(sourceActual);
 
+		// vertices in other components of a disconnected mesh have no path (null)
+		var reachablePaths = g.vertexSet().stream().filter(v -> !v.equals(sourceActual)) // Exclude the source vertex
+				.map(paths::getPath).filter(Objects::nonNull).toList();
+
 		PShape out;
 		if (flatten) {
-			var edges = g.vertexSet().stream().filter(v -> !v.equals(sourceActual)) // Exclude the source vertex
-					.flatMap(v -> paths.getPath(v).getEdgeList().stream()) // Flatten the edge lists into a single stream
+			var edges = reachablePaths.stream().flatMap(p -> p.getEdgeList().stream()) // Flatten the edge lists into a single stream
 					.collect(Collectors.toSet()); // Collect the edges into a Set to remove duplicates
 			out = PGS_SegmentSet.toPShape(edges);
 		} else {
-			var pathLines = g.vertexSet().stream() //
-					.filter(v -> v != sourceActual) // Exclude the source vertex
-					.map(v -> PGS_Conversion.fromPVector(paths.getPath(v).getVertexList())).toList();
+			var pathLines = reachablePaths.stream() //
+					.map(p -> PGS_Conversion.fromPVector(p.getVertexList())).toList();
 			out = PGS_Conversion.flatten(pathLines);
 			PGS_Conversion.setAllStrokeColor(out, ColorUtils.setAlpha(Colors.PINK, 50), 4);
 		}
