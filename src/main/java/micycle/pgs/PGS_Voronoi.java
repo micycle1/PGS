@@ -683,7 +683,9 @@ public final class PGS_Voronoi {
 	 * a set of <b>weighted</b> sites, with no clipping bounds.
 	 * <p>
 	 * Each site is given as a {@link PVector} where {@code (.x, .y)} is the site
-	 * location and {@code .z} is its weight.
+	 * location and {@code .z} is its <b>radius</b>: the site is treated as a circle,
+	 * and its power weight is {@code .z²}. See
+	 * {@link #powerDiagram(Collection, double[])} for details.
 	 * <h3>Intuition</h3> A power diagram is the weighted analogue of a standard
 	 * Voronoi diagram, but it still produces <b>straight-edged (polygonal)
 	 * cells</b>. Increasing a site's weight can allow it to “win” territory even
@@ -695,7 +697,9 @@ public final class PGS_Voronoi {
 	 * <b>linear</b>.
 	 *
 	 * @param weightedSites collection of sites encoded as PVectors:
-	 *                      {@code (.x, .y)} = position, {@code .z} = weight
+	 *                      {@code (.x, .y)} = position, {@code .z} = radius (in
+	 *                      the same units as x/y; the weight used is
+	 *                      {@code .z²})
 	 * @return a GROUP {@link PShape} whose children are the (closed) polygonal
 	 *         cells of the power diagram; empty/degenerate cells are omitted
 	 * @see #powerDiagram(Collection, double[])
@@ -710,7 +714,23 @@ public final class PGS_Voronoi {
 	 * a set of <b>weighted</b> sites.
 	 * <p>
 	 * Each site is given as a {@link PVector} where {@code (.x, .y)} is the site
-	 * location and {@code .z} is its weight.
+	 * location and {@code .z} is its <b>radius</b>, in the same units as x/y. The
+	 * site is treated as a circle of that radius, and its power weight is
+	 * {@code .z²}: a point {@code p} belongs to the site {@code s} that minimises
+	 * the power distance {@code |p − s|² − s.z²}.
+	 * <p>
+	 * Because {@code .z} is squared internally, pass a radius, not a weight:
+	 * <ul>
+	 * <li>To use circles directly (e.g. from a circle packing, where {@code .z} is
+	 * already the radius), pass them as they are. The boundary between two cells
+	 * is the radical axis of their circles, so tangent circles meet their cell
+	 * boundary at the point of tangency.</li>
+	 * <li>To use a power weight {@code w} directly, pass {@code .z = sqrt(w)}.
+	 * Passing {@code w} itself squares it, so the largest weights dominate and one
+	 * cell can swallow the whole diagram.</li>
+	 * <li>The sign of {@code .z} is ignored, and {@code .z = 0} for every site gives
+	 * an ordinary Voronoi diagram.</li>
+	 * </ul>
 	 * <h3>Intuition</h3> A power diagram is the weighted analogue of a standard
 	 * Voronoi diagram, but it still produces <b>straight-edged (polygonal)
 	 * cells</b>. Conceptually, each site has an associated “strength” (its weight)
@@ -724,11 +744,14 @@ public final class PGS_Voronoi {
 	 * diagram uses <i>power distance</i> (squared distance with a weight offset),
 	 * which keeps boundaries <b>linear</b> and cells convex.
 	 * <p>
-	 * Note: in practice, weights often need to differ substantially in magnitude
-	 * (roughly on the order of ~100×) before the effect is visually obvious.
+	 * Note: compare radii with the spacing between sites. Radii much smaller than
+	 * the spacing give a diagram close to an ordinary Voronoi diagram; radii
+	 * comparable to the spacing shift the boundaries visibly.
 	 *
 	 * @param weightedSites collection of sites encoded as PVectors:
-	 *                      {@code (.x, .y)} = position, {@code .z} = weight
+	 *                      {@code (.x, .y)} = position, {@code .z} = radius (in
+	 *                      the same units as x/y; the weight used is
+	 *                      {@code .z²})
 	 * @param bounds        optional clipping bounds as
 	 *                      {@code [minX, minY, maxX, maxY]}. If {@code null}, the
 	 *                      diagram is left unclipped.
@@ -738,7 +761,7 @@ public final class PGS_Voronoi {
 	 * @see #powerDiagram(Collection)
 	 */
 	public static PShape powerDiagram(Collection<PVector> weightedSites, @Nullable double[] bounds) {
-		// NOTE r^2
+		// .z is a radius; the power weight is r^2
 		var sites = weightedSites.stream().map(z -> new PowerDiagram2D.Site(z.x, z.y, z.z * z.z)).toList();
 		final Rect r = bounds == null ? null : new Rect(bounds[0], bounds[1], bounds[2], bounds[3]);
 		var cells = PowerDiagram2D.computeCells(sites, r);
