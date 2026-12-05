@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changes
 * Reimplemented `PGS_CirclePacking.frontChainPack()` to pack circles directly within the shape boundary, rather than packing the bounding envelope and filtering.
 * Reimplemented `PGS_Voronoi.additivelyWeightedVoronoi()`. About 10x faster than before. The `forceConforming` argument has been removed, as it's no longer necessary.
+* Reimplemented `PGS_Morphology.minkSum()` and `minkDifference()`. Both methods are 2–200x faster on concave inputs.
 
 ### Fixed
 * `PGS_Morphology.smoothGaussian()` no longer throws a `ClassCastException` on closed lines that are not rings (such as closed contour or merged lines).
@@ -23,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `PGS_Optimisation.maximumInscribedAARectangle()` no longer throws on shapes with negative coordinates.
 * `PGS_Construction.createSuperShape()` now returns a closed polygon (previously an open path), and its outermost point now lies at exactly `radius`.
 * `PGS_Morphology.interpolate()` now returns a polygon (previously a closed line). It also accepts closed lines as input.
+* `PGS_Morphology.minkSum()` and `minkDifference()` now use the second shape as given. Previously they reflected it through the origin, and treated a concave second shape as its convex hull.
 
 ## **2.2** *(2026-04-06)*
 

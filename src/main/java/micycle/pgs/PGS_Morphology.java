@@ -494,9 +494,8 @@ public final class PGS_Morphology {
 	 * @see #minkDifference(PShape, PShape)
 	 */
 	public static PShape minkSum(PShape source, PShape addition) {
-		// produces handled errors with geometries that have straight lines (like a
-		// square)
-		Geometry sum = MinkowskiSum.minkSum(fromPShape(source), fromPShape(addition), true, true);
+		final Geometry ref = fromPShape(addition);
+		Geometry sum = MinkowskiSum.minkSum(fromPShape(source), ref, false, isConvexPolygon(ref));
 		return toPShape(sum);
 	}
 
@@ -509,8 +508,23 @@ public final class PGS_Morphology {
 	 * @see #minkSum(PShape, PShape)
 	 */
 	public static PShape minkDifference(PShape source, PShape subtract) {
-		Geometry sum = MinkowskiSum.minkDiff(fromPShape(source), fromPShape(subtract), true, true);
-		return toPShape(sum);
+		final Geometry ref = fromPShape(subtract);
+		// erosion {x : subtract + x ⊆ source} needs subtract reflected, so not
+		// "symmetric"
+		Geometry diff = MinkowskiSum.minkDiff(fromPShape(source), ref, false, isConvexPolygon(ref));
+		return toPShape(diff);
+	}
+
+	/**
+	 * Whether a Minkowski operand may take the convex-hull fast path, which
+	 * replaces it with its hull. Anything with measurable concavity must not.
+	 */
+	private static boolean isConvexPolygon(Geometry g) {
+		if (!(g instanceof Polygon) || g.isEmpty()) {
+			return false;
+		}
+		final double hullArea = g.convexHull().getArea();
+		return hullArea > 0 && hullArea - g.getArea() <= 1e-9 * hullArea;
 	}
 
 	/**

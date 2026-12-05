@@ -73,6 +73,7 @@ public final class KeilSnoeyinkConvexPartitioner {
 			}
 
 			pts = ensureCCW(pts);
+			pts = removeCollinear(pts);
 
 			if (isConvexWeakly(pts)) {
 				out.add(toJTSPolygon(pts, gf, pm));
@@ -884,6 +885,30 @@ public final class KeilSnoeyinkConvexPartitioner {
 			out.remove(out.size() - 1);
 		}
 		return List.copyOf(out);
+	}
+
+	/**
+	 * Removes vertices lying strictly between their neighbours on a straight line.
+	 * The DP classifies every vertex as convex or reflex; a collinear vertex is
+	 * neither, and its presence can make solution recovery fail. Back-tracking
+	 * (spike) vertices, such as those from hole bridges, are kept.
+	 */
+	private static List<Coordinate> removeCollinear(List<Coordinate> pts) {
+		final List<Coordinate> out = new ArrayList<>(pts);
+		boolean changed = true;
+		while (changed && out.size() > 3) {
+			changed = false;
+			for (int i = 0; i < out.size() && out.size() > 3; i++) {
+				final Coordinate p = out.get((i + out.size() - 1) % out.size());
+				final Coordinate q = out.get(i);
+				final Coordinate r = out.get((i + 1) % out.size());
+				if (Orientation.index(p, q, r) == Orientation.COLLINEAR && (q.x - p.x) * (r.x - q.x) + (q.y - p.y) * (r.y - q.y) > 0) {
+					out.remove(i--);
+					changed = true;
+				}
+			}
+		}
+		return out;
 	}
 
 	private static List<Coordinate> ensureCCW(List<Coordinate> pts) {

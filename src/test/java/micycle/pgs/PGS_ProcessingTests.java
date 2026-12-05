@@ -118,6 +118,38 @@ class PGS_ProcessingTests {
 		return new BasicSegmentString(new Coordinate[] { new Coordinate(x0, y0), new Coordinate(x1, y1) }, null);
 	}
 
+	@Test
+	void testConvexPartitionWithCollinearVertices() {
+		// a 12-ray star whose every edge has an exactly collinear midpoint; these used
+		// to make the Keil-Snoeyink solution recovery fail
+		final org.locationtech.jts.geom.GeometryFactory gf = new org.locationtech.jts.geom.GeometryFactory();
+		final int rays = 12;
+		final Coordinate[] corners = new Coordinate[rays * 2];
+		for (int i = 0; i < corners.length; i++) {
+			final double r = i % 2 == 0 ? 25 : 10;
+			final double t = Math.PI * i / rays;
+			corners[i] = new Coordinate(Math.round(r * Math.cos(t) * 4) / 4.0 * 2, Math.round(r * Math.sin(t) * 4) / 4.0 * 2);
+		}
+		final Coordinate[] ring = new Coordinate[corners.length * 2 + 1];
+		for (int i = 0; i < corners.length; i++) {
+			final Coordinate a = corners[i], b = corners[(i + 1) % corners.length];
+			ring[2 * i] = a;
+			ring[2 * i + 1] = new Coordinate((a.x + b.x) / 2, (a.y + b.y) / 2); // exact: even coordinates
+		}
+		ring[ring.length - 1] = ring[0].copy();
+		final org.locationtech.jts.geom.Polygon star = gf.createPolygon(ring);
+		assertTrue(star.isValid());
+
+		final PShape parts = PGS_Processing.convexPartition(PGS_Conversion.toPShape(star));
+		assertEquals(rays + 1, parts.getChildCount()); // 12 ray triangles + centre
+		double area = 0;
+		for (PShape p : parts.getChildren()) {
+			assertTrue(PGS_ShapePredicates.isConvex(p));
+			area += PGS_ShapePredicates.area(p);
+		}
+		assertEquals(star.getArea(), area, 1e-6 * star.getArea());
+	}
+
 	private static void assertContainsPoint(List<PVector> pts, float x, float y) {
 		final float eps = 1e-6f;
 		for (PVector p : pts) {
