@@ -1228,67 +1228,102 @@ public final class PGS_Optimisation {
 	 * Solves the Problem of Apollonius (finding a circle tangent to three other
 	 * circles in the plane). Circles are represented by PVectors, where the z
 	 * coordinate is interpreted as radius.
-	 * 
+	 * <p>
+	 * Each sign selects the kind of tangency with the corresponding circle:
+	 * <ul>
+	 * <li><code>+1</code>: internal tangency, where the solution encloses the circle
+	 * (centre distance = r<sub>solution</sub> − r<sub>i</sub>);</li>
+	 * <li><code>-1</code>: external tangency, where the circles touch from outside
+	 * (centre distance = r<sub>solution</sub> + r<sub>i</sub>).</li>
+	 * </ul>
+	 * For example, <code>(+1, +1, +1)</code> gives the outer circle enclosing all
+	 * three and <code>(-1, -1, -1)</code> gives the inner circle touching all three
+	 * from outside. Calling with each of the 8 sign combinations finds every
+	 * solution.
+	 * <p>
+	 * A sign combination can have up to two solutions; when both exist, the larger
+	 * one is returned.
+	 *
 	 * @param c1 One of the circles in the problem
 	 * @param c2 One of the circles in the problem
 	 * @param c3 One of the circles in the problem
-	 * @param s1 An indication if the solution should be externally or internally
-	 *           tangent (+1/-1) to c1
-	 * @param s2 An indication if the solution should be externally or internally
-	 *           tangent (+1/-1) to c2
-	 * @param s3 An indication if the solution should be externally or internally
-	 *           tangent (+1/-1) to c3
-	 * @return The circle (as a PVector) that is tangent to c1, c2 and c3.
+	 * @param s1 +1 for internal tangency to c1 (solution encloses c1), -1 for
+	 *           external tangency
+	 * @param s2 +1 for internal tangency to c2 (solution encloses c2), -1 for
+	 *           external tangency
+	 * @param s3 +1 for internal tangency to c3 (solution encloses c3), -1 for
+	 *           external tangency
+	 * @return The circle (as a PVector, z = radius) tangent to c1, c2 and c3 with
+	 *         the requested tangency types; <code>null</code> if there is no such
+	 *         circle or the circle centres are collinear.
 	 */
 	public static PVector solveApollonius(PVector c1, PVector c2, PVector c3, int s1, int s2, int s3) {
+		// Based on
 		// https://github.com/DIKU-Steiner/ProGAL/blob/master/src/ProGAL/geom2d/ApolloniusSolver.java
+		// Solves |centre - c_i| = r - s_i * r_i for each circle i.
+		final double x1 = c1.x, y1 = c1.y, r1 = c1.z;
+		final double x2 = c2.x, y2 = c2.y, r2 = c2.z;
+		final double x3 = c3.x, y3 = c3.y, r3 = c3.z;
 
-		double x1 = c1.x;
-		double y1 = c1.y;
-		double r1 = c1.z;
-		double x2 = c2.x;
-		double y2 = c2.y;
-		double r2 = c2.z;
-		double x3 = c3.x;
-		double y3 = c3.y;
-		double r3 = c3.z;
+		// Subtracting pairs of circle equations gives two equations that are linear
+		// in (x, y, r): v_i1*x + v_i2*y = -v_i3 + v_i4*r
+		final double v11 = 2 * (x2 - x1);
+		final double v12 = 2 * (y2 - y1);
+		final double v13 = x1 * x1 - x2 * x2 + y1 * y1 - y2 * y2 - r1 * r1 + r2 * r2;
+		final double v14 = 2 * (s2 * r2 - s1 * r1);
 
-		// Currently optimized for fewest multiplications. Should be optimized for
-		// readability
-		double v11 = 2 * x2 - 2 * x1;
-		double v12 = 2 * y2 - 2 * y1;
-		double v13 = x1 * x1 - x2 * x2 + y1 * y1 - y2 * y2 - r1 * r1 + r2 * r2;
-		double v14 = 2 * s2 * r2 - 2 * s1 * r1;
+		final double v21 = 2 * (x3 - x2);
+		final double v22 = 2 * (y3 - y2);
+		final double v23 = x2 * x2 - x3 * x3 + y2 * y2 - y3 * y3 - r2 * r2 + r3 * r3;
+		final double v24 = 2 * (s3 * r3 - s2 * r2);
 
-		double v21 = 2 * x3 - 2 * x2;
-		double v22 = 2 * y3 - 2 * y2;
-		double v23 = x2 * x2 - x3 * x3 + y2 * y2 - y3 * y3 - r2 * r2 + r3 * r3;
-		double v24 = 2 * s3 * r3 - 2 * s2 * r2;
+		// Solve the 2x2 system with Cramer's rule: x = M + N*r, y = P + Q*r.
+		// Doesn't depend on the order of x or y coordinates.
+		final double det = v11 * v22 - v12 * v21;
+		final double detScale = Math.abs(v11 * v22) + Math.abs(v12 * v21);
+		if (detScale == 0 || Math.abs(det) <= 1e-12 * detScale) {
+			return null; // centres collinear (or coincident)
+		}
+		final double M = (-v13 * v22 + v23 * v12) / det;
+		final double N = (v14 * v22 - v24 * v12) / det;
+		final double P = (-v11 * v23 + v21 * v13) / det;
+		final double Q = (v11 * v24 - v21 * v14) / det;
 
-		double w12 = v12 / v11;
-		double w13 = v13 / v11;
-		double w14 = v14 / v11;
+		// Substitute into the equation for c1: a*r^2 + b*r + c = 0
+		final double dx = M - x1;
+		final double dy = P - y1;
+		final double a = N * N + Q * Q - 1;
+		final double b = 2 * (N * dx + Q * dy + s1 * r1);
+		final double c = dx * dx + dy * dy - r1 * r1;
 
-		double w22 = v22 / v21 - w12;
-		double w23 = v23 / v21 - w13;
-		double w24 = v24 / v21 - w14;
-
-		double P = -w23 / w22;
-		double Q = w24 / w22;
-		double M = -w12 * P - w13;
-		double N = w14 - w12 * Q;
-
-		double a = N * N + Q * Q - 1;
-		double b = 2 * M * N - 2 * N * x1 + 2 * P * Q - 2 * Q * y1 + 2 * s1 * r1;
-		double c = x1 * x1 + M * M - 2 * M * x1 + P * P + y1 * y1 - 2 * P * y1 - r1 * r1;
-
-		// Find a root of a quadratic equation. This requires the circle centers not
-		// to be e.g. colinear
-		double D = b * b - 4 * a * c;
-		double rs = (-b - Math.sqrt(D)) / (2 * a);
-		double xs = M + N * rs;
-		double ys = P + Q * rs;
-		return new PVector((float) xs, (float) ys, (float) rs);
+		double r = Double.NaN;
+		final double coeffScale = Math.max(1, Math.abs(b) + Math.abs(c));
+		if (Math.abs(a) <= 1e-12 * coeffScale) {
+			// degenerate (linear) case
+			if (b != 0) {
+				r = -c / b;
+			}
+		} else {
+			double D = b * b - 4 * a * c;
+			if (D < 0) {
+				if (D < -1e-12 * b * b) {
+					return null; // no real solution
+				}
+				D = 0; // tangent root; clamp rounding error
+			}
+			final double sqrtD = Math.sqrt(D);
+			// numerically stable roots
+			final double q = -0.5 * (b + Math.copySign(sqrtD, b));
+			final double rA = q / a;
+			final double rB = q != 0 ? c / q : rA;
+			// a negative root is the solution for the opposite signs, so keep only
+			// non-negative roots; if both qualify, take the larger
+			r = Math.max(rA, rB);
+		}
+		if (!(r >= 0) || Double.isInfinite(r)) {
+			return null;
+		}
+		return new PVector((float) (M + N * r), (float) (P + Q * r), (float) r);
 	}
 
 	/**
