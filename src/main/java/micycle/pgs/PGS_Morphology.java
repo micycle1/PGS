@@ -986,11 +986,14 @@ public final class PGS_Morphology {
 				continue;
 			}
 
-			// Determine if the shape is closed.
-			boolean isClosed = child.isClosed() || (vCount > 1 && child.getVertex(0).equals(child.getVertex(vCount - 1)));
+			// Closed PShapes (endShape(CLOSE)) don't normally repeat the first vertex, so
+			// only treat the last vertex specially when it really duplicates the first.
+			// Warping depends only on position, so vertices shared between faces (e.g.
+			// in a mesh) move identically.
+			boolean isClosed = vCount > 1 && child.getVertex(0).equals(child.getVertex(vCount - 1));
 
-			// If closed, we iterate up to N-1 and handle the last vertex separately to
-			// ensure closure.
+			// If the last vertex duplicates the first, warp up to N-1 and sync the last
+			// vertex afterwards to keep the ring closed.
 			int limit = isClosed ? vCount - 1 : vCount;
 
 			for (int i = 0; i < limit; i++) {
@@ -1000,9 +1003,8 @@ public final class PGS_Morphology {
 				child.setVertex(i, coord.x + (dx * (float) magnitude * 2), coord.y + (dy * (float) magnitude * 2));
 			}
 
-			// If the shape was closed, sync the last vertex with the newly warped first
-			// vertex.
-			if (isClosed && vCount > 1) {
+			// Sync the duplicate closing vertex with the newly warped first vertex.
+			if (isClosed) {
 				PVector firstV = child.getVertex(0);
 				child.setVertex(vCount - 1, firstV.x, firstV.y);
 			}

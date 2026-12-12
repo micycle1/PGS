@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `PGS_Construction.createSuperShape()` now returns a closed polygon (previously an open path), and its outermost point now lies at exactly `radius`.
 * `PGS_Morphology.interpolate()` now returns a polygon (previously a closed line). It also accepts closed lines as input.
 * `PGS_Morphology.minkSum()` and `minkDifference()` now use the second shape as given. Previously they reflected it through the origin, and treated a concave second shape as its convex hull.
+* `PGS_Morphology.fieldWarp()` now warps the last vertex of closed shapes (previously it snapped it onto the first vertex), so warped meshes keep shared vertices together.
 
 ## **2.2** *(2026-04-06)*
 
