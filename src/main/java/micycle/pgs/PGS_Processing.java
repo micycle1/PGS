@@ -318,20 +318,40 @@ public final class PGS_Processing {
 	 * length. Sampling is performed independently per component: exactly the same
 	 * spacing/length rules are applied to each component, but counts and positions
 	 * are computed from that component's own perimeter.
+	 * <p>
+	 * <b>Spacing is stretched to fit.</b> The number of segments per component is
+	 * {@code floor(length / (lineLength + interLineDistance))} (at least 1), and
+	 * both the segment length and the gap are then scaled by the same factor so
+	 * that the pattern spans the component's length exactly. The output segment
+	 * length and pitch therefore only equal the requested values when the
+	 * component length is an exact multiple of
+	 * {@code lineLength + interLineDistance}; in general they are slightly longer.
+	 * <p>
+	 * <b>Closed vs open components.</b> On closed rings the pattern wraps around
+	 * the ring, so a segment may cross the ring's start vertex. On open paths the
+	 * pattern never wraps from the path's end back to its start: the path keeps its
+	 * own direction, and segments cut off by either end of the path are clipped
+	 * (so with a non-zero offset, the first and last segments may be shorter than
+	 * the others).
 	 *
 	 * @param shape             input PShape containing polygons or paths (or a mix
 	 *                          of both)
-	 * @param lineLength        desired length of each segment
+	 * @param lineLength        desired length of each segment (stretched to fit;
+	 *                          see above)
 	 * @param interLineDistance gap between consecutive segments along a component
+	 *                          (stretched to fit; see above)
 	 * @param offset            a fractional offset (a fraction of the component's
-	 *                          perimeter) that sets where the first segment starts.
-	 *                          Any real value is accepted and is normalised by
-	 *                          modulo 1.0 (wrapped into [0,1)). Increasing offset
-	 *                          values move the start point clockwise around the
-	 *                          perimeter, while decreasing or negative values move
-	 *                          it counter-clockwise. Varying {@code offset} over
-	 *                          time will effectively "animate" the segments around
-	 *                          the component.
+	 *                          length) that shifts the segment pattern along the
+	 *                          component. Any real value is accepted and is
+	 *                          normalised by modulo 1.0 (wrapped into [0,1)). On
+	 *                          closed rings, increasing offset values move the
+	 *                          segments clockwise around the perimeter, while
+	 *                          decreasing or negative values move them
+	 *                          counter-clockwise. On open paths, increasing values
+	 *                          move the segments forward along the path (from its
+	 *                          first vertex towards its last). Varying
+	 *                          {@code offset} over time will effectively "animate"
+	 *                          the segments along the component.
 	 * @return if the input contains only one linear element (i.e. a holeless
 	 *         polygon), a GROUP shape of segments; otherwise a GROUP PShape whose
 	 *         children are GROUPs of segment PShapes (one child group per linear
@@ -346,8 +366,10 @@ public final class PGS_Processing {
 		PShape topGroup = new PShape(PConstants.GROUP);
 		// Process every linear component independently
 		PGS.applyToLinealGeometries(shape, ring -> {
-			// Normalise orientation so offsets are consistent
-			if (Orientation.isCCW(ring.getCoordinates())) {
+			final boolean closed = ring.isClosed();
+			// Normalise orientation so offsets are consistent (only meaningful for rings;
+			// an open path keeps its own direction)
+			if (closed && Orientation.isCCW(ring.getCoordinates())) {
 				ring = ring.reverse();
 			}
 
@@ -369,10 +391,35 @@ public final class PGS_Processing {
 			double adjInterLineDistance = interLineDistanceFinal * adjustmentFactor;
 			totalSegmentLength = adjLineLength + adjInterLineDistance;
 
+			PShape compGroup = new PShape(PConstants.GROUP);
+
+			if (!closed) {
+				/*
+				 * Open path: the pattern never wraps from the path's end back to its start.
+				 * The offset shifts the dash pattern forward along the path; dashes cut by
+				 * either end are clipped to the path.
+				 */
+				final double phase = ((offset % 1.0) + 1.0) % 1.0 * perimeter % totalSegmentLength;
+				final double eps = 1e-9 * Math.max(1, perimeter);
+				int i = 0;
+				for (double s = phase - totalSegmentLength; s < perimeter; s += totalSegmentLength) {
+					final double a = Math.max(0, s);
+					final double b = Math.min(perimeter, s + adjLineLength);
+					if (b - a > eps) {
+						PShape segShape = PGS_Conversion.toPShape(l.extractLine(a, b));
+						segShape.setName(String.format("i=%s@%s", i++, a));
+						compGroup.addChild(segShape);
+					}
+				}
+				if (!PGS.isEmptyShape(compGroup)) {
+					topGroup.addChild(compGroup);
+				}
+				return ring;
+			}
+
 			// offset convention: positive values should wrap CW
 			double startingPosition = (((-offset) % 1.0) + 1.0) % 1.0 * perimeter;
 
-			PShape compGroup = new PShape(PConstants.GROUP);
 			for (int i = 0; i < numberOfLines; i++) {
 				double lineStart = (startingPosition + i * totalSegmentLength) % perimeter;
 				double lineEnd = (lineStart + adjLineLength) % perimeter;

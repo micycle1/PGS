@@ -150,6 +150,70 @@ class PGS_ProcessingTests {
 		assertEquals(star.getArea(), area, 1e-6 * star.getArea());
 	}
 
+	@Test
+	void testSegmentsOnExteriorOpenPathNoWrap() {
+		// open L-shaped path: length 150; start (0,0) and end (100,50) far apart
+		final PShape path = PGS_Conversion.fromPVector(new PVector(0, 0), new PVector(100, 0), new PVector(100, 50));
+		final double len = 8, gap = 5;
+		for (double offset : new double[] { 0, 0.3, 0.77, -0.2 }) {
+			assertDashesLocal(PGS_Processing.segmentsOnExterior(path, len, gap, offset), 150, len, gap);
+		}
+		// zero gap used to wrap the last dash back to the start even at offset 0
+		assertDashesLocal(PGS_Processing.segmentsOnExterior(path, len, 0, 0), 150, len, 0);
+	}
+
+	@Test
+	void testSegmentsOnExteriorOpenPathCount() {
+		final PShape line = PGS_Conversion.fromPVector(new PVector(0, 0), new PVector(80, 0));
+		final PShape dashes = PGS_Processing.segmentsOnExterior(line, 8.9, 8.9, 0);
+		assertEquals(4, dashes.getChildCount()); // floor(80 / 17.8)
+		for (PShape d : dashes.getChildren()) {
+			assertEquals(10, dashLength(d), 1e-4); // stretched by 80 / 71.2
+		}
+	}
+
+	@Test
+	void testSegmentsOnExteriorClosedRingWraps() {
+		final PShape square = PGS_Conversion.fromPVector(new PVector(0, 0), new PVector(100, 0), new PVector(100, 100), new PVector(0, 100),
+				new PVector(0, 0));
+		final double len = 10, gap = 7;
+		final PShape dashes = PGS_Processing.segmentsOnExterior(square, len, gap, 0.37);
+		final int n = (int) Math.floor(400 / (len + gap));
+		assertEquals(n, dashes.getChildCount());
+		final double adj = len * 400 / (n * (len + gap));
+		for (PShape d : dashes.getChildren()) {
+			assertEquals(adj, dashLength(d), 1e-4); // incl. the dash crossing the ring start
+		}
+	}
+
+	/**
+	 * Each dash must be a short, local piece of the path: no longer than a
+	 * (stretched) dash, and spatially compact (no jump across the path).
+	 */
+	private static void assertDashesLocal(PShape dashes, double pathLength, double len, double gap) {
+		final int n = Math.max(1, (int) Math.floor(pathLength / (len + gap)));
+		final double adj = len * pathLength / (n * (len + gap));
+		assertTrue(dashes.getChildCount() > 0);
+		double total = 0;
+		for (PShape d : dashes.getChildren()) {
+			final double l = dashLength(d);
+			assertTrue(l <= adj + 1e-4, "dash too long: " + l); // PVector coords are float
+			for (int i = 0; i < d.getVertexCount(); i++) {
+				assertTrue(d.getVertex(i).dist(d.getVertex(0)) <= adj + 1e-4, "dash vertex jumps away from dash start");
+			}
+			total += l;
+		}
+		assertEquals(n * adj, total, 1e-3); // dash coverage is preserved, just clipped
+	}
+
+	private static double dashLength(PShape dash) {
+		double l = 0;
+		for (int i = 1; i < dash.getVertexCount(); i++) {
+			l += dash.getVertex(i).dist(dash.getVertex(i - 1));
+		}
+		return l;
+	}
+
 	private static void assertContainsPoint(List<PVector> pts, float x, float y) {
 		final float eps = 1e-6f;
 		for (PVector p : pts) {
