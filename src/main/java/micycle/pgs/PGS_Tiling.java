@@ -396,14 +396,12 @@ public final class PGS_Tiling {
 	 * same at any size: a noise feature size of 30% of the shorter side, 2 octaves,
 	 * a maximum depth of 9 (up to 512 cells), a maximum thinness of 18 and a
 	 * minimum cell size of 3% of the shorter side. The cells cover the plane
-	 * without overlapping. Cells that would pinch into lobes touching at a
-	 * single point are returned as separate cells, so every cell is a valid
-	 * polygon.
+	 * without overlapping. Cells that would pinch into lobes touching at a single
+	 * point are returned as separate cells, so every cell is a valid polygon.
 	 *
 	 * @param width  the width of the plane
 	 * @param height the height of the plane
-	 * @param seed   the random seed for the noise field (results are
-	 *               reproducible)
+	 * @param seed   the random seed for the noise field (results are reproducible)
 	 * @return a GROUP PShape, where each child shape is one cell of the division
 	 * @see #noiseFieldDivision(double, double, double, int, int, double, double,
 	 *      long)
@@ -456,8 +454,8 @@ public final class PGS_Tiling {
 	 * @see #noiseFieldDivision(double, double, long)
 	 * @since 2.3
 	 */
-	public static PShape noiseFieldDivision(double width, double height, double featureSize, int octaves, int maxDepth, double maxThinness,
-			double minCellSize, long seed) {
+	public static PShape noiseFieldDivision(double width, double height, double featureSize, int octaves, int maxDepth, double maxThinness, double minCellSize,
+			long seed) {
 		if (featureSize <= 0) {
 			throw new IllegalArgumentException("featureSize must be positive");
 		}
@@ -616,6 +614,14 @@ public final class PGS_Tiling {
 
 	/**
 	 * Generates a hexagonal tiling of the plane.
+	 * <p>
+	 * Each hexagon is constructed independently, so the tiling is not a noded mesh:
+	 * corners shared by neighbouring hexagons are separate vertices, whose
+	 * coordinates may differ by float rounding error. Merge vertices with a small
+	 * tolerance if a connected mesh is needed. Hexagons are placed from the origin
+	 * until their position exceeds {@code width}/{@code height}, so the tiling
+	 * covers the plane and generally extends past its right and bottom edges (it is
+	 * not clipped).
 	 *
 	 * @param width      width of the tiling plane
 	 * @param height     height of the tiling plane

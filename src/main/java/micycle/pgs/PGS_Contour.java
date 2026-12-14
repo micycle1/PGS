@@ -589,8 +589,10 @@ public final class PGS_Contour {
 	 *                        quality.
 	 * @param contourInterval The value step between successive contour lines.
 	 * @param valueFunction   Function that returns the value at {@code (x,y)}.
-	 * @return A map of isoline shapes to their corresponding contour (height)
-	 *         value.
+	 * @return A GROUP PShape whose children are the isolines (PATH shapes, open or
+	 *         closed), or the lone isoline PATH itself if only one is produced.
+	 *         Isolines are styled with a pink stroke of weight 4. Contour values
+	 *         are not attached to the output.
 	 * @since 2.2
 	 */
 	public static PShape isolinesFromFunction(double[] bounds, double sampleSpacing, double contourInterval, DoubleBinaryOperator valueFunction) {
@@ -619,8 +621,10 @@ public final class PGS_Contour {
 	 * @param valueFunction   Function that returns the value at {@code (x,y)}.
 	 * @param isolineMin      Minimum contour value (inclusive).
 	 * @param isolineMax      Maximum contour value (inclusive).
-	 * @return A map of isoline shapes to their corresponding contour (height)
-	 *         value.
+	 * @return A GROUP PShape whose children are the isolines (PATH shapes, open or
+	 *         closed), or the lone isoline PATH itself if only one is produced.
+	 *         Isolines are styled with a pink stroke of weight 4. Contour values
+	 *         are not attached to the output.
 	 * @since 2.2
 	 */
 	public static PShape isolinesFromFunction(double[] bounds, double sampleSpacing, double contourInterval, DoubleBinaryOperator valueFunction,

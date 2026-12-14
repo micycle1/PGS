@@ -457,15 +457,21 @@ public final class PGS_PointSet {
 	}
 
 	/**
-	 * Generates a hexagon grid/lattice of points that lie within a bounding
+	 * Generates a staggered (hexagon-like) grid of points over a bounding
 	 * rectangle.
-	 * 
+	 * <p>
+	 * Note: odd rows are shifted half a column to the <i>left</i>, so their first
+	 * point lies at {@code xMin - h/2}, outside the rectangle, while rows may stop
+	 * short of {@code xMax} by up to one column. Rows are spaced {@code h·2/√5}
+	 * apart, which is close to, but not exactly, a regular (equilateral) hexagonal
+	 * lattice. The number of points produced is approximately {@code n}.
+	 *
 	 * @param xMin x-coordinate of boundary minimum
 	 * @param yMin y-coordinate of boundary minimum
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
-	 * @param n    number of points to generate
-	 * @return
+	 * @param n    approximate number of points to generate
+	 * @return list of grid points
 	 * @see #hexGrid(double, double, double, double, double) hexGrid() where
 	 *      inter-point distance is specified
 	 */
@@ -486,14 +492,23 @@ public final class PGS_PointSet {
 	}
 
 	/**
-	 * Generates a hexagon grid of points that lie within a bounding rectangle.
-	 * 
+	 * Generates a staggered (hexagon-like) grid of points over a bounding
+	 * rectangle.
+	 * <p>
+	 * Note: odd rows are shifted half a column to the <i>left</i>, so their first
+	 * point lies at {@code xMin - pointDistance/2}, outside the rectangle, while
+	 * rows may stop short of {@code xMax} by up to one column. Both columns and
+	 * rows are spaced {@code pointDistance} apart, so this is a staggered square
+	 * grid rather than a regular (equilateral) hexagonal lattice: diagonal
+	 * neighbours are about {@code 1.118·pointDistance} apart.
+	 *
 	 * @param xMin          x-coordinate of boundary minimum
 	 * @param yMin          y-coordinate of boundary minimum
 	 * @param xMax          x-coordinate of boundary maximum
 	 * @param yMax          y-coordinate of boundary maximum
-	 * @param pointDistance inter-point distance
-	 * @return
+	 * @param pointDistance horizontal distance between points in a row, and
+	 *                      vertical distance between rows
+	 * @return list of grid points
 	 * @see #hexGrid(double, double, double, double, int) hexGrid() where number of
 	 *      points is specified
 	 */

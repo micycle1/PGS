@@ -710,10 +710,10 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td align="center" valign="center" colspan="2"><b>Trinscribed</td>
   </tr>
   <tr>
-    <td valign="top"><img src="resources/circle_packing/frontChain1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/frontChain2.png"></td>
-    <td valign="top"><img src="resources/circle_packing/inscribed1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/inscribed2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/frontChain1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/frontChain2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/inscribed1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/inscribed2.png"></td>
   </tr>
 
   <tr>
@@ -721,10 +721,10 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td align="center" valign="center" colspan="2"><b>Stochastic</td>
   </tr>
   <tr>
-    <td valign="top"><img src="resources/circle_packing/maxInscribed2.png"></td>
-    <td valign="top"><img src="resources/circle_packing/maxInscribed1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/pack1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/pack2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/maxInscribed2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/maxInscribed1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/pack1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/pack2.png"></td>
   </tr>
 
   <tr>
@@ -732,10 +732,10 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td align="center" valign="center" colspan="2"><b>Square Lattice</td>
   </tr>
   <tr>
-    <td valign="top"><img src="resources/circle_packing/repulsion1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/repulsion2.png"></td>
-    <td valign="top"><img src="resources/circle_packing/squareLattice1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/squareLattice2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/repulsion1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/repulsion2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/squareLattice1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/squareLattice2.png"></td>
   </tr>
 
   <tr>
@@ -743,10 +743,10 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td align="center" valign="center" colspan="2"><b>Tangency Pack</td>
   </tr>
   <tr>
-    <td valign="top"><img src="resources/circle_packing/hexLattice1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/hexLattice2.png"></td>
-    <td valign="top"><img src="resources/circle_packing/tangentPack.gif"></td>
-    <td valign="top"><img src="resources/circle_packing/tangentPack1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/hexLattice1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/hexLattice2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/tangentPack.gif"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/tangentPack1.png"></td>
   </tr>
 
   <tr>
@@ -754,8 +754,8 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td align="center" valign="center"><b>Fill</td>
   </tr>
   <tr>
-    <td valign="top"><img src="resources/circle_packing/obstaclePack.gif"></td>
-    <td valign="top"><img src="resources/circle_packing/fillPack.gif"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/obstaclePack.gif"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/fillPack.gif"></td>
   </tr>
 </table>
 
