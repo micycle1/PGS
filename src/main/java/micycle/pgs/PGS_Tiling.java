@@ -22,6 +22,7 @@ import org.locationtech.jts.operation.union.UnaryUnionOp;
 import micycle.pgs.color.Colors;
 import micycle.pgs.commons.AztecDiamond;
 import micycle.pgs.commons.DoyleSpiral;
+import micycle.pgs.commons.GilbertTessellation;
 import micycle.pgs.commons.HatchTiling;
 import micycle.pgs.commons.NoisePlanePartition;
 import micycle.pgs.commons.NoisePlanePartition.PartitionParams;
@@ -524,6 +525,71 @@ public final class PGS_Tiling {
 				return true;
 			}
 		});
+	}
+
+	/**
+	 * Generates a classic <i>Gilbert tessellation</i> (also known as a random crack
+	 * network).
+	 * <p>
+	 * Cracks nucleate at random seed points, each with a random orientation, and
+	 * propagate simultaneously in two opposite directions at equal speed; a crack
+	 * stops growing (in a given direction) when it collides with a
+	 * previously-formed crack or the plane boundary. The resulting faces model
+	 * naturally-occurring processes such as mudcrack formation and needle-shaped
+	 * crystal growth.
+	 *
+	 * @param width  the width of the plane
+	 * @param height the height of the plane
+	 * @param cracks the number of crack seed points; sets pattern density (more
+	 *               cracks, smaller faces)
+	 * @param seed   the random seed for reproducible crack placement
+	 * @return a GROUP PShape, where each child shape is a face bounded by the
+	 *         cracks
+	 * @see #gilbertTessellation(double, double, int, int, double, double, long)
+	 *      parameterised gilbertTessellation()
+	 * @since 2.3
+	 */
+	public static PShape gilbertTessellation(final double width, final double height, final int cracks, final long seed) {
+		return gilbertTessellation(width, height, cracks, 2, 0, 0, seed);
+	}
+
+	/**
+	 * Generates a generalised <i>Gilbert tessellation</i>, parameterised by crack
+	 * arm count, growth speed variation and crack curvature.
+	 * <p>
+	 * Cracks nucleate at random seed points and propagate simultaneously outwards
+	 * as {@code arms} rays fanned evenly around each seed; a ray stops growing when
+	 * it collides with a previously-formed crack or the plane boundary. Since
+	 * cracks grow concurrently, the outcome of each collision depends on growth
+	 * timing (and hence on relative crack velocities).
+	 *
+	 * @param width             the width of the plane
+	 * @param height            the height of the plane
+	 * @param cracks            the number of crack seed points; sets pattern
+	 *                          density (more cracks, smaller faces)
+	 * @param arms              number of rays grown from each seed, fanned evenly
+	 *                          around it (at least 1). 2 is the classic model (long
+	 *                          cracks, T-junctions); 3 gives rounder, paving-like
+	 *                          cells; 4+ gives star junctions with wedge-shaped
+	 *                          faces. 1 leaves cracks dangling, so few faces form
+	 * @param velocityVariation crack growth speed variation, in [0, 1); speeds are
+	 *                          sampled from <code>[1-v, 1+v]</code>. Higher values
+	 *                          mix large panels with thin slivers. 0 is the classic
+	 *                          equal-speed model
+	 * @param curviness         maximum crack turn rate (1 = one full turn over
+	 *                          <code>max(width, height)</code>); each seed samples
+	 *                          from <code>[-curviness, curviness]</code>. 0 gives
+	 *                          straight fractures, ~1 rounded organic cells, 2+ a
+	 *                          tightly curled, marbled texture
+	 * @param seed              the random seed for reproducible crack placement
+	 * @return a GROUP PShape, where each child shape is a face bounded by the
+	 *         cracks
+	 * @since 2.3
+	 */
+	public static PShape gilbertTessellation(final double width, final double height, final int cracks, final int arms, final double velocityVariation,
+			final double curviness, final long seed) {
+		final GilbertTessellation gt = new GilbertTessellation(width, height, cracks, arms, null, velocityVariation, curviness, 0.5, seed);
+		return PGS_Conversion.toPShape(gt.computePolygons());
 	}
 
 	/**
