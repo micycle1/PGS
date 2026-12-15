@@ -33,6 +33,7 @@ import micycle.pgs.commons.RectangularSubdivision;
 import micycle.pgs.commons.SoftCells;
 import micycle.pgs.commons.SoftCells.TangentMode;
 import micycle.pgs.commons.SquareTriangleTiling;
+import micycle.pgs.commons.SubstrateCracks;
 import micycle.pgs.commons.TriangleSubdivision;
 import processing.core.PConstants;
 import processing.core.PShape;
@@ -523,6 +524,96 @@ public final class PGS_Tiling {
 				return true;
 			}
 		});
+	}
+
+	/**
+	 * Divides the plane into polygonal regions using a "substrate" crack growth
+	 * algorithm (inspired by Jared Tarbell's <i>Substrate</i>).
+	 * <p>
+	 * Cracks are grown sequentially: a handful of seed cracks begin at random
+	 * locations with random directions, then every subsequent crack begins at a
+	 * random point on a randomly chosen existing crack and travels
+	 * (near-)perpendicularly to it until it collides with another crack or the
+	 * plane boundary. The result resembles cracked pavement or urban street grids.
+	 * <p>
+	 * {@code minCrackSpacing} limits how finely the plane is subdivided. A
+	 * candidate crack is rejected if it would start within this distance of either
+	 * end of its parent crack or of an existing junction, if it would run alongside
+	 * another crack closer than this distance, or if it would be shorter than this
+	 * distance.
+	 *
+	 * @param width           the width of the plane
+	 * @param height          the height of the plane
+	 * @param cracks          the number of cracks to grow; the number of resulting
+	 *                        faces is of a similar magnitude
+	 * @param minCrackSpacing minimum spacing between cracks and junctions, in the
+	 *                        same units as {@code width} and {@code height}; larger
+	 *                        values give coarser, more evenly sized faces (and may
+	 *                        yield fewer cracks than requested). 0 disables the
+	 *                        spacing constraint. Must be non-negative.
+	 * @param seed            the random seed for reproducible crack placement
+	 * @return a GROUP PShape, where each child shape is a face bounded by the
+	 *         cracks
+	 * @see #substrateDivision(double, double, int, int, double, double, long)
+	 * @since 2.3
+	 */
+	public static PShape substrateDivision(final double width, final double height, final int cracks, double minCrackSpacing, final long seed) {
+		return substrateDivision(width, height, 3, cracks, Math.toRadians(2), minCrackSpacing, seed);
+	}
+
+	/**
+	 * Divides the plane into polygonal regions using a "substrate" crack growth
+	 * algorithm (inspired by Jared Tarbell's <i>Substrate</i>), with parameterised
+	 * seed crack count and spawn angle deviation.
+	 * <p>
+	 * Cracks are grown sequentially: {@code initialCracks} seed cracks begin at
+	 * random locations with random directions, then every subsequent crack begins
+	 * at a random point on a randomly chosen existing crack (weighted by crack
+	 * length) and travels perpendicularly to it — deviated by up to
+	 * {@code angleVariance} radians — until it collides with another crack or the
+	 * plane boundary.
+	 * <p>
+	 * An {@code angleVariance} of 0 produces strictly perpendicular cracks; since
+	 * seed cracks have random directions, the pattern comprises
+	 * {@code initialCracks} interlocking rectangular grids at random orientations.
+	 * Larger values (0.1+) produce progressively more chaotic, shard-like faces.
+	 *
+	 * @param width           the width of the plane
+	 * @param height          the height of the plane
+	 * @param initialCracks   number of seed cracks grown from random interior
+	 *                        points at random angles (at least 1)
+	 * @param cracks          the number of cracks to grow; the number of resulting
+	 *                        faces is of a similar magnitude
+	 * @param angleVariance   maximum absolute deviation, in radians, from a perfect
+	 *                        right angle when a crack spawns from its parent
+	 * @param minCrackSpacing minimum spacing between cracks and junctions, in the
+	 *                        same units as {@code width} and {@code height}; 0
+	 *                        disables the spacing constraint. Must be non-negative.
+	 *                        See
+	 *                        {@link #substrateDivision(double, double, int, double, long)}
+	 *                        for details.
+	 * @param seed            the random seed for reproducible crack placement
+	 * @return a GROUP PShape, where each child shape is a face bounded by the
+	 *         cracks
+	 * @since 2.3
+	 */
+	public static PShape substrateDivision(final double width, final double height, final int initialCracks, final int cracks, final double angleVariance,
+			final double minCrackSpacing, final long seed) {
+		final List<PEdge> edges = new SubstrateCracks(width, height, initialCracks, angleVariance, minCrackSpacing, seed).getCracks(cracks);
+
+		final PVector A = new PVector(0, 0);
+		final PVector B = new PVector((float) width, 0);
+		final PVector C = new PVector((float) width, (float) height);
+		final PVector D = new PVector(0, (float) height);
+		edges.add(new PEdge(A, B));
+		edges.add(new PEdge(B, C));
+		edges.add(new PEdge(C, D));
+		edges.add(new PEdge(D, A));
+
+		PShape division = PGS.polygonizeEdges(edges);
+		division = PGS_Conversion.setAllFillColor(division, Colors.WHITE);
+		division = PGS_Conversion.setAllStrokeColor(division, Colors.PINK, 2);
+		return division;
 	}
 
 	/**

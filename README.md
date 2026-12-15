@@ -1014,13 +1014,14 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td valign="top" width="25%"><img src="resources/tiling/aztecDiamond.png"></td>
   </tr>
   <tr>
-    <td align="center" valign="center" colspan="2"><b>Auxetic Tiling</td>
+    <td align="center" valign="center"><b>Auxetic Tiling</td>
+    <td align="center" valign="center"><b>Substrate Division</td>
     <td align="center" valign="center"><b>Noise Field Division</td>
     <td align="center" valign="center"><b>Gilbert Tessellation</td>
   </tr>
   <tr>
     <td valign="top" width="25%"><img src="resources/tiling/auxetic1.png"></td>
-    <td valign="top" width="25%"><img src="resources/tiling/auxetic2.png"></td>
+    <td valign="top" width="25%"><img src="resources/tiling/substrateDivision.png"></td>
     <td valign="top" width="25%"><img src="resources/tiling/noiseFieldDivision.png"></td>
     <td valign="top" width="25%"><img src="resources/tiling/gilbert.png"></td>
   </tr>

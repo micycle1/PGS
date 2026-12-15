@@ -756,7 +756,7 @@ public class PGS_SegmentSet {
 	/**
 	 * Converts a collection of {@link micycle.pgs.commons.PEdge PEdges} into a
 	 * <code>LINES</code> shape.
-	 * 
+	 *
 	 * @param segments collection of segments
 	 * @return <code>LINES</code> shape representing segments
 	 */
