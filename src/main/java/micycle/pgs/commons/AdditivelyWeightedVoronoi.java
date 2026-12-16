@@ -2,901 +2,1743 @@ package micycle.pgs.commons;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntConsumer;
 import java.util.stream.IntStream;
 
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
+import org.locationtech.jts.geom.GeometryCollection;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Polygon;
-import org.locationtech.jts.index.ItemVisitor;
-import org.locationtech.jts.index.hprtree.HPRtree;
+import org.locationtech.jts.math.DD;
+import org.locationtech.jts.operation.valid.IsValidOp;
 
 import net.jafama.FastMath;
 
 /**
- * Computes 2D additively-weighted Voronoi cells (the <i>Apollonius diagram</i>)
- * for input sites encoded as {@link Coordinate}s: (x,y) is the site centre and
- * z is the additive weight (radius). The distance to site <i>i</i> is
- * {@code d_i(p) = |p - p_i| - w_i}; cell <i>i</i> is the locus where no other
- * site is closer.
- *
- * <h2>Formulation</h2>
- *
- * Around site <i>i</i>, a competitor <i>j</i> bounds the cell in direction
- * {@code u(t) = (cos t, sin t)} at radius
- *
- * <pre>
- * t_j(t) = N / (2 (dw + &lt;u, c&gt;)), c = p_j - p_i, dw = w_j - w_i, N = |c|&sup2; - dw&sup2;
- * </pre>
- *
- * and the cell boundary is the lower envelope {@code min_j t_j}. Rather than
- * sampling that envelope, this implementation works with the reciprocal radius:
- *
- * <pre>
- * rho_j(t) = 1 / t_j(t) = (dw + c_x cos t + c_y sin t) / (N/2)
- * </pre>
- *
- * which is affine in (cos t, sin t), hence a sinusoid. The lower envelope of
- * conics becomes an upper envelope of sinusoids,
- * {@code t(t) = 1 / max_j rho_j(t)}.
- *
- * <ul>
- * <li>Two sinusoids cross at most twice, so every envelope breakpoint is
- * available in closed form and nothing is discovered by sampling.</li>
- * <li>A clip half-plane contributes the same kind of reciprocal-radius
- * constraint.</li>
- * <li>For a non-dominated pair N is positive, and non-positive reciprocal
- * radius is naturally ignored by the upper envelope.</li>
- * </ul>
- *
- * <h2>Structure</h2>
- *
- * <ol>
- * <li>Coincident sites are deduplicated.</li>
- * <li>An R-tree over disk bounding boxes supplies a certified superset of the
- * competitors that can bind each cell.</li>
- * <li>The exact sinusoidal envelope determines the symbolic boundary.</li>
- * <li>Vertices are keyed by cyclically ordered triples of constraints.</li>
- * <li>Edges are keyed by their curve and symbolic endpoints, globally interned,
- * and flattened once.</li>
- * <li>Incident cells consume the same flattened edge in opposite directions,
- * making shared polygon boundaries watertight by construction.</li>
- * </ol>
+ * Computes polygonal approximations of two-dimensional additively weighted
+ * Voronoi cells (the Apollonius diagram).
  *
  * <p>
- * JTS stores the resulting polygons. If sites lie outside a supplied clipping
- * envelope, cells are first built in an enclosing polar box and JTS performs
- * the final exceptional trim against the requested envelope.
+ * Sites are encoded as {@link Coordinate}s. Their x and y ordinates specify the
+ * site centre, and z specifies the additive weight. A non-finite z is
+ * interpreted as zero.
+ *
+ * <p>
+ * The distance from a point p to site i is:
+ *
+ * <pre>
+ * d_i(p) = |p - p_i| - w_i
+ * </pre>
+ *
+ * <h2>Construction</h2>
+ *
+ * For a focal site i, another site j contributes a reciprocal radial
+ * constraint:
+ *
+ * <pre>
+ * rho(t) = (dw + dx cos(t) + dy sin(t)) / D
+ *
+ * dx = x_j - x_i
+ * dy = y_j - y_i
+ * dw = w_j - w_i
+ * D  = (dx^2 + dy^2 - dw^2) / 2
+ * </pre>
+ *
+ * The cell is the upper envelope of these sinusoids, including four additional
+ * constraints representing the clipping rectangle.
+ *
+ * <p>
+ * A spatial hierarchy stores site-centre bounding boxes and maximum subtree
+ * weights. Branch-and-bound traversal inserts only constraints capable of
+ * affecting the current envelope.
+ *
+ * <p>
+ * The resulting directed boundaries are paired across adjacent cells. Shared
+ * vertex identities are established through endpoint equivalence, rather than
+ * global coordinate snapping. Each shared hyperbolic arc is subsequently
+ * flattened once and consumed in opposite directions by its incident cells.
+ *
+ * <p>
+ * The geometric approximation tolerance controls curve tessellation, not
+ * angular sampling or competitor discovery.
  *
  * @author Michael Carleton
  */
 public class AdditivelyWeightedVoronoi {
+	
+	private static final double PI = Math.PI;
+	private static final double TWO_PI = 2 * PI;
+	private static final int RIGHT = -1;
+	private static final int TOP = -2;
+	private static final int LEFT = -3;
+	private static final int BOTTOM = -4;
+	private static final int LEAF_SIZE = 12;
+	private static final int PARALLEL_THRESHOLD = 256;
+	private static final int WORK_BLOCK = 64;
+	private static final int MAX_SUBDIVISION_DEPTH = 64;
 
-	private static final int CLIP_XMAX = -1, CLIP_XMIN = -2, CLIP_YMAX = -3, CLIP_YMIN = -4;
-	private static final double TWO_PI = 2 * Math.PI;
-	private static final double ANG_EPS = 1e-12;
-	private static final double MAX_PATCH_SPAN = Math.PI / 3;
-	private static final double BOUNDS_SCALE = 1.5;
-
+	/*
+	 * Angular roundoff, not a spatial merging tolerance.
+	 */
+	private static final double ANG_EPS = 8 * Math.ulp(TWO_PI);
+	private static final double DEFAULT_BOUNDS_SCALE = 1.5;
 	private final GeometryFactory gf;
-	private final double tol;
+	private final double tolerance;
+	private volatile boolean strict;
+	private volatile int defects;
+
+	public AdditivelyWeightedVoronoi(GeometryFactory gf) {
+		this(gf, 1e-3);
+	}
 
 	/**
-	 * @param gf             geometry factory used to create output polygons
-	 * @param errorTolerance maximum sagitta of each emitted conic chord
+	 * @param gf             geometry factory for the output polygons
+	 * @param errorTolerance maximum chord deviation used for tessellation, in input
+	 *                       coordinate units
 	 */
 	public AdditivelyWeightedVoronoi(GeometryFactory gf, double errorTolerance) {
 		if (gf == null) {
 			throw new IllegalArgumentException("GeometryFactory must not be null");
 		}
+
+		if (!(errorTolerance > 0) || !Double.isFinite(errorTolerance)) {
+			throw new IllegalArgumentException("Tolerance must be finite and positive");
+		}
+
 		this.gf = gf;
-		tol = Double.isFinite(errorTolerance) && errorTolerance > 0 ? errorTolerance : 1e-3;
+		this.tolerance = errorTolerance;
 	}
 
 	/**
-	 * Computes clipped polygonal approximations of the weighted Voronoi cells.
+	 * Enables additional topology and polygon validity checks.
+	 */
+	public void setStrict(boolean strict) {
+		this.strict = strict;
+	}
+
+	/**
+	 * Returns the number of unmatched or inconsistent shared edges detected during
+	 * the most recent completed invocation.
+	 */
+	public int getDefectCount() {
+		return defects;
+	}
+
+	/**
+	 * Computes non-empty clipped cells in ascending input-site order.
 	 *
-	 * @param sites  input sites; (x,y) is the centre and z the additive weight
-	 * @param bounds optional clipping envelope
-	 * @return non-empty cells in ascending site order, carrying the site index as
-	 *         user data
+	 * <p>
+	 * Each polygon carries its input site index as user data. A site may produce
+	 * multiple polygons when its cell is intersected by an external clipping
+	 * rectangle.
+	 *
+	 * @param sites  weighted sites
+	 * @param bounds optional clipping rectangle
+	 * @return non-empty polygonal cells
 	 */
 	public List<Polygon> computeCells(List<Coordinate> sites, Envelope bounds) {
+		defects = 0;
+
 		if (sites == null || sites.isEmpty()) {
 			return List.of();
 		}
-		return new Ctx(sites, bounds).compute();
+
+		Run run = new Run(sites, bounds, strict);
+		List<Polygon> result = run.compute();
+
+		defects = run.defectCount;
+
+		return result;
 	}
 
-	// ------------------------------------------------------------------
-	// per-invocation state
-	// ------------------------------------------------------------------
+	// ---------------------------------------------------------------
+	// Per-invocation state
+	// ---------------------------------------------------------------
 
-	private final class Ctx {
-
+	private final class Run {
 		final int n;
-		final double[] x, y, w;
-		final boolean[] dead;
+		final double[] x;
+		final double[] y;
+		final double[] w;
+		final int[] active;
+		final int shift;
+		final double scale;
+		final double tol;
+		final double xmin;
+		final double xmax;
+		final double ymin;
+		final double ymax;
 		final Envelope clip;
-		final double bMinX, bMaxX, bMinY, bMaxY;
+		final Geometry clipGeometry;
 		final boolean trim;
-		final double distEps, seedRadius, boxSpan;
-		final DiskIndex index;
+		final boolean check;
+		final SpatialIndex index;
+		final HalfEdge[][] cells;
+		final boolean[] rejected;
+		int defectCount;
 
-		Ctx(List<Coordinate> sites, Envelope bounds) {
+		Run(List<Coordinate> sites, Envelope bounds, boolean check) {
+			this.check = check;
+
 			n = sites.size();
+
 			x = new double[n];
 			y = new double[n];
 			w = new double[n];
 
-			Envelope dataEnv = new Envelope();
-			double maxAbsW = 0, maxAbsC = 0;
+			Envelope data = new Envelope();
+			double minWeight = Double.POSITIVE_INFINITY;
+			double maxWeight = Double.NEGATIVE_INFINITY;
 
 			for (int i = 0; i < n; i++) {
-				Coordinate c = sites.get(i);
-				if (c == null || !Double.isFinite(c.x) || !Double.isFinite(c.y)) {
-					throw new IllegalArgumentException("Site " + i + " has non-finite coordinates");
+				Coordinate p = sites.get(i);
+
+				if (p == null || !Double.isFinite(p.x) || !Double.isFinite(p.y)) {
+					throw new IllegalArgumentException("Invalid site coordinates at index " + i);
 				}
-				x[i] = c.x;
-				y[i] = c.y;
-				w[i] = Double.isFinite(c.getZ()) ? c.getZ() : 0;
-				maxAbsW = Math.max(maxAbsW, Math.abs(w[i]));
-				maxAbsC = Math.max(maxAbsC, Math.max(Math.abs(x[i]), Math.abs(y[i])));
-				dataEnv.expandToInclude(x[i], y[i]);
+
+				x[i] = p.x;
+				y[i] = p.y;
+
+				double z = p.getZ();
+				w[i] = Double.isFinite(z) ? z : 0;
+
+				minWeight = Math.min(minWeight, w[i]);
+				maxWeight = Math.max(maxWeight, w[i]);
+
+				data.expandToInclude(x[i], y[i]);
 			}
 
-			clip = bounds == null ? defaultClip(dataEnv, maxAbsW) : new Envelope(bounds);
-			if (clip.isNull() || !(clip.getWidth() > 0) || !(clip.getHeight() > 0) || !Double.isFinite(clip.getMinX()) || !Double.isFinite(clip.getMaxX())
-					|| !Double.isFinite(clip.getMinY()) || !Double.isFinite(clip.getMaxY())) {
-				throw new IllegalArgumentException("Bounds must be finite and non-empty");
-			}
+			active = deduplicate();
 
-			double scale = Math.max(Math.max(clip.getWidth(), clip.getHeight()), maxAbsC);
-			if (!(scale > 0) || !Double.isFinite(scale)) {
-				scale = 1;
-			}
-			distEps = 1e-12 * scale;
+			clip = bounds == null ? defaultClip(data, minWeight, maxWeight) : new Envelope(bounds);
+
+			validateBounds(clip);
 
 			/*
-			 * The polar form requires every site strictly inside its box. When the
-			 * requested clip does not provide that, use an enclosing box and trim the
-			 * finished cells afterward.
+			 * The polar representation requires that each focal site be strictly inside the
+			 * working rectangle.
 			 */
-			double margin = 1e-6 * scale + tol;
-			boolean outside = false;
-			for (int i = 0; i < n && !outside; i++) {
-				outside = x[i] <= clip.getMinX() + margin || x[i] >= clip.getMaxX() - margin || y[i] <= clip.getMinY() + margin
-						|| y[i] >= clip.getMaxY() - margin;
-			}
-
 			Envelope box = new Envelope(clip);
-			if (outside) {
-				box.expandToInclude(dataEnv);
-				box.expandBy(margin);
+			boolean external = false;
+
+			for (int i : active) {
+				if (x[i] <= clip.getMinX() || x[i] >= clip.getMaxX() || y[i] <= clip.getMinY() || y[i] >= clip.getMaxY()) {
+					external = true;
+					break;
+				}
 			}
 
-			trim = outside;
-			bMinX = box.getMinX();
-			bMaxX = box.getMaxX();
-			bMinY = box.getMinY();
-			bMaxY = box.getMaxY();
-			boxSpan = box.getWidth() + box.getHeight();
-			seedRadius = 1.5 * Math.sqrt(box.getWidth() * box.getHeight() / Math.max(1, n));
-			index = new DiskIndex(x, y, w);
+			if (external) {
+				box.expandToInclude(data);
+
+				double extent = Math.max(box.getWidth(), box.getHeight());
+				double magnitude = maxAbs(box);
+				double padding = Math.max(1e-6 * extent, 8 * Math.ulp(magnitude));
+
+				box.expandBy(padding);
+				validateBounds(box);
+			}
+
+			trim = external;
+
+			clipGeometry = trim ? gf.toGeometry(clip) : null;
 
 			/*
-			 * Keep the heaviest coincident site, using the lowest index on ties.
+			 * Scaling by a power of two avoids introducing a general floating-point
+			 * multiplication error into site coordinates.
+			 *
+			 * Only differences of weights are scaled. Keeping the original weights avoids
+			 * losing small differences through an unnecessary common-offset subtraction.
 			 */
-			dead = new boolean[n];
-			IntStream.range(0, n).parallel().forEach(i -> {
-				IntList near = new IntList(8);
-				index.query(x[i], y[i], 0, near);
-				for (int t = 0; t < near.size; t++) {
-					int j = near.get(t);
-					if (j != i && x[j] == x[i] && y[j] == y[i] && (w[j] > w[i] || w[j] == w[i] && j < i)) {
-						dead[i] = true;
+			double magnitude = maxAbs(box);
+
+			shift = -Math.getExponent(magnitude);
+			scale = Math.scalb(1.0, shift);
+
+			double scaledTolerance = Math.scalb(tolerance, shift);
+
+			tol = scaledTolerance > 0 ? scaledTolerance : Double.MIN_VALUE;
+
+			for (int i = 0; i < n; i++) {
+				x[i] = Math.scalb(x[i], shift);
+				y[i] = Math.scalb(y[i], shift);
+			}
+
+			xmin = Math.scalb(box.getMinX(), shift);
+			xmax = Math.scalb(box.getMaxX(), shift);
+			ymin = Math.scalb(box.getMinY(), shift);
+			ymax = Math.scalb(box.getMaxY(), shift);
+
+			if (!(xmin < xmax && ymin < ymax)) {
+				throw failure("Working bounds lost numerical precision");
+			}
+
+			for (int i : active) {
+				if (!(x[i] > xmin && x[i] < xmax && y[i] > ymin && y[i] < ymax)) {
+					throw failure("Site not strictly inside working bounds: " + i);
+				}
+			}
+
+			index = new SpatialIndex();
+
+			cells = new HalfEdge[n][];
+			rejected = new boolean[n];
+		}
+
+		List<Polygon> compute() {
+			/*
+			 * Stage 1: independent analytic envelopes.
+			 */
+			int blocks = (active.length + WORK_BLOCK - 1) / WORK_BLOCK;
+
+			forRange(blocks, active.length >= PARALLEL_THRESHOLD, block -> {
+				Builder builder = new Builder();
+				int first = block * WORK_BLOCK;
+				int last = Math.min(active.length, first + WORK_BLOCK);
+
+				for (int k = first; k < last; k++) {
+					int i = active[k];
+					cells[i] = builder.build(i);
+				}
+			});
+
+			/*
+			 * Stage 2: resolve topological equivalences.
+			 *
+			 * This stage is deliberately sequential and deterministic.
+			 */
+			stitch();
+
+			/*
+			 * Compress before allowing concurrent reads.
+			 */
+			for (int i : active) {
+				HalfEdge[] ring = cells[i];
+
+				if (ring != null) {
+					for (HalfEdge h : ring) {
+						h.start = h.start.root();
+					}
+				}
+			}
+
+			/*
+			 * Stage 3: flatten each undirected edge exactly once.
+			 */
+			forRange(active.length, active.length >= PARALLEL_THRESHOLD, k -> flattenCellEdges(active[k]));
+
+			/*
+			 * Stage 4: assemble polygons from shared geometry.
+			 */
+			IntStream stream = IntStream.range(0, active.length);
+
+			if (active.length >= PARALLEL_THRESHOLD) {
+				stream = stream.parallel();
+			}
+
+			/*
+			 * active is reordered by the KD-tree. Use ascending site order for the public
+			 * result.
+			 */
+			IntStream output = IntStream.range(0, n);
+
+			if (active.length >= PARALLEL_THRESHOLD) {
+				output = output.parallel();
+			}
+
+			return output.mapToObj(this::polygons).flatMap(List::stream).toList();
+		}
+
+		/**
+		 * Exact centre deduplication. The largest weight wins, and the smallest index
+		 * wins ties.
+		 */
+		private int[] deduplicate() {
+			Map<SiteKey, Integer> winners = new HashMap<>(mapCapacity(n));
+
+			for (int i = 0; i < n; i++) {
+				SiteKey key = SiteKey.of(x[i], y[i]);
+				Integer old = winners.get(key);
+
+				if (old == null || w[i] > w[old]) {
+					winners.put(key, i);
+				}
+			}
+
+			boolean[] chosen = new boolean[n];
+
+			for (int i : winners.values()) {
+				chosen[i] = true;
+			}
+
+			int[] ids = new int[winners.size()];
+			int k = 0;
+
+			for (int i = 0; i < n; i++) {
+				if (chosen[i]) {
+					ids[k++] = i;
+				}
+			}
+
+			return ids;
+		}
+
+		double weightDifference(double a, double b) {
+			double difference = a - b;
+
+			if (Double.isFinite(difference)) {
+				return Math.scalb(difference, shift);
+			}
+
+			/*
+			 * Attempt scaling first if the unscaled subtraction overflowed.
+			 */
+			return Math.scalb(a, shift) - Math.scalb(b, shift);
+		}
+
+		Coordinate output(double px, double py) {
+			return new Coordinate(Math.scalb(px, -shift), Math.scalb(py, -shift));
+		}
+
+		// -----------------------------------------------------------
+		// Weighted spatial hierarchy
+		// -----------------------------------------------------------
+
+		/**
+		 * Median-partitioned KD-tree.
+		 *
+		 * Every node bounds a contiguous range of active site indices. In addition to
+		 * its centre bounding rectangle, each node stores the maximum additive weight
+		 * over that range.
+		 */
+		private final class SpatialIndex {
+			final Node root;
+
+			SpatialIndex() {
+				root = build(0, active.length);
+			}
+
+			private Node build(int lo, int hi) {
+				Node node = new Node();
+
+				node.lo = lo;
+				node.hi = hi;
+
+				double minX = Double.POSITIVE_INFINITY;
+				double minY = Double.POSITIVE_INFINITY;
+				double maxX = Double.NEGATIVE_INFINITY;
+				double maxY = Double.NEGATIVE_INFINITY;
+				double maxW = Double.NEGATIVE_INFINITY;
+
+				for (int k = lo; k < hi; k++) {
+					int i = active[k];
+
+					minX = Math.min(minX, x[i]);
+					maxX = Math.max(maxX, x[i]);
+
+					minY = Math.min(minY, y[i]);
+					maxY = Math.max(maxY, y[i]);
+
+					maxW = Math.max(maxW, w[i]);
+				}
+
+				node.xmin = minX;
+				node.xmax = maxX;
+				node.ymin = minY;
+				node.ymax = maxY;
+				node.maxWeight = maxW;
+
+				if (hi - lo > LEAF_SIZE) {
+					int mid = (lo + hi) >>> 1;
+					boolean splitX = maxX - minX >= maxY - minY;
+
+					select(lo, hi - 1, mid, splitX);
+
+					node.left = build(lo, mid);
+					node.right = build(mid, hi);
+				}
+
+				return node;
+			}
+
+			/**
+			 * In-place quickselect. Site index is the deterministic final tie-breaker.
+			 */
+			private void select(int lo, int hi, int kth, boolean splitX) {
+				while (lo < hi) {
+					int i = lo;
+					int j = hi;
+					int pivot = active[(lo + hi) >>> 1];
+
+					while (i <= j) {
+						while (compare(active[i], pivot, splitX) < 0) {
+							i++;
+						}
+
+						while (compare(active[j], pivot, splitX) > 0) {
+							j--;
+						}
+
+						if (i <= j) {
+							int t = active[i];
+
+							active[i] = active[j];
+							active[j] = t;
+
+							i++;
+							j--;
+						}
+					}
+
+					if (kth <= j) {
+						hi = j;
+					} else if (kth >= i) {
+						lo = i;
+					} else {
 						return;
 					}
 				}
-			});
+			}
+
+			private int compare(int a, int b, boolean splitX) {
+				double av = splitX ? x[a] : y[a];
+				double bv = splitX ? x[b] : y[b];
+				int cmp = Double.compare(av, bv);
+
+				return cmp != 0 ? cmp : Integer.compare(a, b);
+			}
 		}
+
+		// -----------------------------------------------------------
+		// Analytic cell construction
+		// -----------------------------------------------------------
 
 		/**
-		 * Builds symbolic cells in parallel, interns their shared geometry, flattens
-		 * each distinct edge once, then assembles the polygons.
+		 * Reused for a block of focal sites. The two interval buffers are swapped
+		 * following successful insertions.
 		 */
-		List<Polygon> compute() {
-			SCell[] cells = IntStream.range(0, n).parallel().mapToObj(this::symbolicCell).toArray(SCell[]::new);
-			Graph graph = new Graph();
-			for (SCell cell : cells) {
-				if (cell != null) {
-					graph.add(cell);
-				}
-			}
-			graph.validate();
-			graph.flatten();
+		private final class Builder {
+			Buffer current = new Buffer(16);
+			Buffer spare = new Buffer(16);
+			int site;
+			double sx;
+			double sy;
+			double sw;
+			double radius;
+			boolean dominated;
 
-			return IntStream.range(0, n).parallel().mapToObj(i -> polygons(cells[i], graph)).flatMap(List::stream).toList();
-		}
+			HalfEdge[] build(int i) {
+				site = i;
 
-		private final class Graph {
+				sx = x[i];
+				sy = y[i];
+				sw = w[i];
 
-			final Map<VKey, double[]> vertices = new HashMap<>();
-			final Map<EKey, Edge> edges = new HashMap<>();
+				dominated = false;
 
-			void add(SCell cell) {
-				for (Use use : cell.boundary) {
-					EKey key = use.key;
-					double[] p0 = vertices.computeIfAbsent(key.v0, Ctx.this::vertex);
-					double[] p1 = vertices.computeIfAbsent(key.v1, Ctx.this::vertex);
-					Edge edge = edges.computeIfAbsent(key, k -> new Edge(k, p0, p1));
-					edge.uses++;
-					if (use.forward) {
-						edge.forwardUses++;
-					}
-				}
-			}
+				initialiseClip();
 
-			void validate() {
-				for (Edge edge : edges.values()) {
-					if (edge.key.isClip()) {
-						if (edge.uses != 1) {
-							throw failure("Clip edge has " + edge.uses + " uses: " + edge.key);
-						}
-					} else if (edge.uses != 2 || edge.forwardUses != 1) {
-						throw failure("Inconsistent shared edge: " + edge.key);
-					}
-				}
-			}
+				visit(index.root);
 
-			void flatten() {
-				edges.values().parallelStream().forEach(e -> e.line = flattenEdge(e));
-			}
-		}
-
-		// --------------------------------------------------------------
-		// certified candidates and sinusoidal envelope
-		// --------------------------------------------------------------
-
-		private Cell buildCell(int i) {
-			IntList ids = new IntList(16);
-			seed(i, ids);
-
-			for (int round = 0; round < 64; round++) {
-				Constraint[] constraints = constraints(i, ids);
-				if (constraints == null) {
+				if (dominated) {
 					return null;
 				}
 
-				Arrays.sort(constraints);
-				Cell cell = envelope(constraints);
-				double radius = cell.maxRadius();
-
-				IntList query = new IntList(8);
-				query(i, radius, query);
-				boolean grew = false;
-
-				for (int t = 0; t < query.size; t++) {
-					int j = query.get(t);
-					if (!ids.contains(j)) {
-						ids.add(j);
-						grew = true;
-					}
-				}
-				if (!grew) {
-					return cell;
-				}
+				return makeRing();
 			}
-			throw failure("Candidate certification did not converge for site " + i);
-		}
 
-		private Constraint[] constraints(int i, IntList ids) {
-			List<Constraint> out = new ArrayList<>(ids.size + 4);
-			out.add(clipConstraint(i, CLIP_XMAX));
-			out.add(clipConstraint(i, CLIP_XMIN));
-			out.add(clipConstraint(i, CLIP_YMAX));
-			out.add(clipConstraint(i, CLIP_YMIN));
+			/**
+			 * Starts with the known radial envelope of the rectangle.
+			 *
+			 * Intervals are represented on [0, 2pi]. The right-hand side initially occurs
+			 * on both sides of the angular seam.
+			 */
+			private void initialiseClip() {
+				double l = sx - xmin;
+				double r = xmax - sx;
+				double b = sy - ymin;
+				double t = ymax - sy;
+				Constraint right = new Constraint(RIGHT, 0, 1, 0, r);
+				Constraint top = new Constraint(TOP, 0, 0, 1, t);
+				Constraint left = new Constraint(LEFT, 0, -1, 0, l);
+				Constraint bottom = new Constraint(BOTTOM, 0, 0, -1, b);
 
-			for (int t = 0; t < ids.size; t++) {
-				int j = ids.get(t);
-				if (j == i || dead[j]) {
-					continue;
-				}
+				current.clear();
 
-				double dx = x[j] - x[i], dy = y[j] - y[i], dw = w[j] - w[i];
+				current.add(right, 0);
+
+				current.add(top, FastMath.atan2(t, r));
+
+				current.add(left, FastMath.atan2(t, -l));
+
+				current.add(bottom, FastMath.atan2(-b, -l) + TWO_PI);
+
+				current.add(right, FastMath.atan2(-b, r) + TWO_PI);
+
+				radius = FastMath.hypot(Math.max(l, r), Math.max(t, b));
+
+				radius = conservativeRadius(radius);
+			}
+
+			/**
+			 * Lower bound on the distance to any potentially active bisector represented by
+			 * this subtree.
+			 */
+			private double lowerBound(Node node) {
+				double dx = Math.max(Math.max(node.xmin - sx, sx - node.xmax), 0);
+				double dy = Math.max(Math.max(node.ymin - sy, sy - node.ymax), 0);
 				double d = FastMath.hypot(dx, dy);
-				if (dw >= d - distEps) {
-					return null;
+				double dw = weightDifference(node.maxWeight, sw);
+
+				if (dw == Double.POSITIVE_INFINITY) {
+					return Double.NEGATIVE_INFINITY;
 				}
 
-				double den = 0.5 * (d * d - dw * dw);
-				if (den > 0) {
-					out.add(new Constraint(j, dw, dx, dy, den));
+				if (dw == Double.NEGATIVE_INFINITY) {
+					return Double.POSITIVE_INFINITY;
 				}
+
+				/*
+				 * Bias comparisons toward visiting ambiguous subtrees.
+				 */
+				double error = 16 * Math.ulp(Math.max(d, Math.abs(dw)));
+
+				return 0.5 * (d - dw) - error;
 			}
-			return out.toArray(Constraint[]::new);
-		}
 
-		/**
-		 * Opens the certified loop with a cheap radius guess. Nothing here needs to be
-		 * complete; buildCell certifies the final candidate set.
-		 */
-		private void seed(int i, IntList out) {
-			for (double radius = seedRadius;; radius *= 2) {
-				out.clear();
-				index.query(x[i], y[i], radius, out);
-
-				int usable = 0;
-				for (int t = 0; t < out.size; t++) {
-					int j = out.get(t);
-					if (j != i && !dead[j]) {
-						usable++;
-					}
-				}
-				if (usable >= 4) {
+			/**
+			 * Nearer weighted subtrees are visited first. This avoids a per-cell priority
+			 * queue while retaining branch-and-bound pruning.
+			 */
+			private void visit(Node node) {
+				if (dominated) {
 					return;
 				}
-				if (!Double.isFinite(radius) || radius >= boxSpan) {
-					out.clear();
-					index.all(out);
+
+				if (node.left == null) {
+					for (int k = node.lo; k < node.hi; k++) {
+						int j = active[k];
+
+						if (j != site) {
+							consider(j);
+
+							if (dominated) {
+								return;
+							}
+						}
+					}
+
 					return;
 				}
-			}
-		}
 
-		/**
-		 * All j that can bind within radius r: {@code (d - w_j + w_i)/2 < r}.
-		 */
-		private void query(int i, double radius, IntList out) {
-			IntList raw = new IntList(16);
-			double expand = Double.isFinite(radius) ? Math.max(0, 2 * radius - w[i]) : Double.POSITIVE_INFINITY;
+				Node first = node.left;
+				Node second = node.right;
+				double firstBound = lowerBound(first);
+				double secondBound = lowerBound(second);
 
-			if (Double.isFinite(expand)) {
-				index.query(x[i], y[i], expand, raw);
-			} else {
-				index.all(raw);
-			}
+				if (secondBound < firstBound) {
+					Node tmp = first;
 
-			for (int t = 0; t < raw.size; t++) {
-				int j = raw.get(t);
-				if (j == i || dead[j]) {
-					continue;
-				}
-				double d = FastMath.hypot(x[j] - x[i], y[j] - y[i]);
-				if (0.5 * (d - w[j] + w[i]) < radius) {
-					out.add(j);
-				}
-			}
-		}
+					first = second;
+					second = tmp;
 
-		// --------------------------------------------------------------
-		// symbolic topology
-		// --------------------------------------------------------------
+					double t = firstBound;
 
-		private SCell symbolicCell(int i) {
-			if (dead[i]) {
-				return null;
-			}
-
-			Cell cell = buildCell(i);
-			if (cell == null) {
-				return null;
-			}
-			if (cell.k < 2) {
-				throw failure("Degenerate envelope for site " + i);
-			}
-
-			List<Use> boundary = new ArrayList<>(cell.k);
-			for (int s = 0; s < cell.k; s++) {
-				int prev = cell.cs[cell.owner[(s - 1 + cell.k) % cell.k]].id;
-				int owner = cell.cs[cell.owner[s]].id;
-				int next = cell.cs[cell.owner[(s + 1) % cell.k]].id;
-
-				VKey from = VKey.of(i, prev, owner);
-				VKey to = VKey.of(i, owner, next);
-				if (from.equals(to)) {
-					continue;
+					firstBound = secondBound;
+					secondBound = t;
 				}
 
-				EKey key = EKey.of(i, owner, from, to);
-				boundary.add(new Use(key, key.v0.equals(from)));
-			}
-
-			if (boundary.size() < 2) {
-				throw failure("Degenerate symbolic boundary for site " + i);
-			}
-			return new SCell(i, List.copyOf(boundary));
-		}
-
-		/**
-		 * Solves one cyclically identified vertex in the frame of its lowest numbered
-		 * incident site.
-		 */
-		private double[] vertex(VKey key) {
-			int site = key.a, previous = key.b, current = key.c;
-			Constraint p = constraintOf(site, previous), q = constraintOf(site, current);
-			if (p == null || q == null) {
-				throw failure("Invalid vertex " + key);
-			}
-
-			double dA = q.a * p.den - p.a * q.den;
-			double dB = q.b * p.den - p.b * q.den;
-			double dC = q.c * p.den - p.c * q.den;
-			double magnitude = FastMath.hypot(dB, dC);
-
-			if (!(magnitude > 0) || !Double.isFinite(magnitude)) {
-				throw failure("Unresolved vertex " + key);
-			}
-
-			double ratio = Math.max(-1, Math.min(1, -dA / magnitude));
-			double theta = FastMath.atan2(dC, dB) - FastMath.acos(ratio);
-			double cos = FastMath.cos(theta), sin = FastMath.sin(theta);
-			double num = p.num(cos, sin);
-
-			if (!(num > 0)) {
-				throw failure("Non-positive vertex radius at " + key);
-			}
-
-			double radius = p.den / num;
-			double px = x[site] + radius * cos, py = y[site] + radius * sin;
-			if (!(radius > 0) || !Double.isFinite(px) || !Double.isFinite(py)) {
-				throw failure("Non-finite vertex " + key);
-			}
-			return new double[] { px, py };
-		}
-
-		/**
-		 * Flattens one globally interned edge in canonical endpoint order.
-		 */
-		private List<Coordinate> flattenEdge(Edge edge) {
-			if (edge.key.isClip() || w[edge.key.a] == w[edge.key.b]) {
-				return List.of(coord(edge.p0), coord(edge.p1));
-			}
-
-			List<double[]> arc = canonicalArc(edge.key.a, edge.key.b, edge.p0, edge.p1);
-			if (arc == null || arc.size() < 2) {
-				throw failure("Could not construct edge " + edge.key);
-			}
-
-			List<Coordinate> line = new ArrayList<>(arc.size());
-			for (double[] p : arc) {
-				if (!finite(p)) {
-					throw failure("Non-finite point on edge " + edge.key);
+				if (firstBound <= radius) {
+					visit(first);
 				}
-				line.add(coord(p));
+
+				/*
+				 * The first subtree may have substantially reduced radius.
+				 */
+				if (!dominated && secondBound <= radius) {
+					visit(second);
+				}
 			}
 
-			/*
-			 * Force the globally interned endpoint values, even if an equivalent
-			 * parameterisation path differs in its last bit.
+			private void consider(int j) {
+				double dx = x[j] - sx;
+				double dy = y[j] - sy;
+				double dw = weightDifference(w[j], sw);
+
+				if (dw == Double.POSITIVE_INFINITY) {
+					dominated = true;
+					return;
+				}
+
+				if (dw == Double.NEGATIVE_INFINITY) {
+					return;
+				}
+
+				double d = FastMath.hypot(dx, dy);
+
+				if (!(d > 0)) {
+					throw failure("Distinct centres lost numerical separation: " + site + ", " + j);
+				}
+
+				double adw = Math.abs(dw);
+				double uncertainty = 16 * Math.ulp(Math.max(d, adw));
+
+				/*
+				 * Cheap candidate lower bound, computed before allocating a constraint.
+				 */
+				if (0.5 * (d - dw) - uncertainty > radius) {
+					return;
+				}
+
+				double den;
+
+				if (adw < d - uncertainty) {
+					/*
+					 * Factored difference of squares avoids most of the cancellation near internal
+					 * tangency.
+					 */
+					den = 0.5 * (d - adw) * (d + adw);
+				} else if (adw > d + uncertainty) {
+					if (dw > 0) {
+						dominated = true;
+					}
+
+					return;
+				} else {
+					/*
+					 * Filtered double-double predicate for nearly tangent pairs.
+					 */
+					DD discriminant = discriminant(site, j);
+					double value = discriminant.doubleValue();
+
+					if (!(value > 0)) {
+						if (dw >= 0) {
+							dominated = true;
+						}
+
+						return;
+					}
+
+					den = 0.5 * value;
+				}
+
+				if (!(den > 0) || !Double.isFinite(den)) {
+					throw failure("Unrepresentable site constraint: " + site + ", " + j);
+				}
+
+				Constraint candidate = new Constraint(j, dw, dx, dy, den);
+
+				if (insert(candidate)) {
+					radius = conservativeRadius(maxRadius());
+				}
+			}
+
+			/**
+			 * Inserts the candidate into the upper envelope.
+			 *
+			 * For each incumbent, the candidate-winning set is a circular interval,
+			 * obtained directly from the difference sinusoid. No midpoint trigonometric
+			 * evaluation is needed to determine the winner.
 			 */
-			line.set(0, coord(edge.p0));
-			line.set(line.size() - 1, coord(edge.p1));
-			return List.copyOf(line);
-		}
+			private boolean insert(Constraint candidate) {
+				spare.clear();
 
-		// --------------------------------------------------------------
-		// polygon assembly
-		// --------------------------------------------------------------
+				boolean changed = false;
 
-		private List<Polygon> polygons(SCell cell, Graph graph) {
-			if (cell == null) {
-				return List.of();
-			}
+				for (int k = 0; k < current.size; k++) {
+					Constraint incumbent = current.owner[k];
+					double lo = current.start[k];
+					double hi = k + 1 < current.size ? current.start[k + 1] : TWO_PI;
+					double a = differenceOfProducts(candidate.a, incumbent.den, incumbent.a, candidate.den);
+					double b = differenceOfProducts(candidate.b, incumbent.den, incumbent.b, candidate.den);
+					double c = differenceOfProducts(candidate.c, incumbent.den, incumbent.c, candidate.den);
+					double amplitude = FastMath.hypot(b, c);
 
-			List<Coordinate> ring = new ArrayList<>(4 * cell.boundary.size() + 1);
-			for (Use use : cell.boundary) {
-				Edge edge = graph.edges.get(use.key);
-				if (edge == null || edge.line == null) {
-					throw failure("Missing flattened edge " + use.key);
-				}
-				append(ring, edge.line, use.forward);
-			}
+					if (!(amplitude > Math.abs(a))) {
+						/*
+						 * No proper crossing. A tangential equality has zero angular measure.
+						 */
+						if (a > 0) {
+							spare.emit(candidate, lo, hi);
+							changed = true;
+						} else {
+							spare.emit(incumbent, lo, hi);
+						}
 
-			if (ring.size() < 4 || !ring.get(0).equals2D(ring.get(ring.size() - 1))) {
-				throw failure("Open or degenerate ring for site " + cell.site);
-			}
+						continue;
+					}
 
-			Polygon polygon = gf.createPolygon(ring.toArray(Coordinate[]::new));
-			if (!trim) {
-				polygon.setUserData(cell.site);
-				return List.of(polygon);
-			}
+					double phi = FastMath.atan2(c, b);
+					double alpha = FastMath.acos(clamp(-a / amplitude, -1, 1));
+					double begin = positiveAngle(phi - alpha);
+					double end = positiveAngle(phi + alpha);
 
-			/*
-			 * Compatibility path for sites outside the requested clip. Shared diagram edges
-			 * were still flattened only once; JTS performs only this final exceptional
-			 * overlay.
-			 */
-			Geometry clipped = polygon.intersection(gf.toGeometry(clip));
-			List<Polygon> out = new ArrayList<>();
-			for (int i = 0; i < clipped.getNumGeometries(); i++) {
-				Geometry geometry = clipped.getGeometryN(i);
-				if (geometry instanceof Polygon p && !p.isEmpty()) {
-					p.setUserData(cell.site);
-					out.add(p);
-				}
-			}
-			return out;
-		}
+					if (begin == end) {
+						/*
+						 * Crossing separation below angular precision.
+						 */
+						if (a > 0) {
+							spare.emit(candidate, lo, hi);
+							changed = true;
+						} else {
+							spare.emit(incumbent, lo, hi);
+						}
 
-		private void append(List<Coordinate> ring, List<Coordinate> edge, boolean forward) {
-			if (forward) {
-				int from = ring.isEmpty() ? 0 : 1;
-				if (!ring.isEmpty() && !ring.get(ring.size() - 1).equals2D(edge.get(0))) {
-					throw failure("Disconnected edge");
-				}
-				for (int i = from; i < edge.size(); i++) {
-					ring.add(new Coordinate(edge.get(i)));
-				}
-			} else {
-				int from = ring.isEmpty() ? edge.size() - 1 : edge.size() - 2;
-				if (!ring.isEmpty() && !ring.get(ring.size() - 1).equals2D(edge.get(edge.size() - 1))) {
-					throw failure("Disconnected reversed edge");
-				}
-				for (int i = from; i >= 0; i--) {
-					ring.add(new Coordinate(edge.get(i)));
-				}
-			}
-		}
+						continue;
+					}
 
-		// --------------------------------------------------------------
-		// conic construction
-		// --------------------------------------------------------------
+					if (begin < end) {
+						/*
+						 * Candidate wins [begin, end].
+						 */
+						double u = Math.max(lo, begin);
+						double v = Math.min(hi, end);
 
-		/**
-		 * Flattens the hyperbolic a|b arc from p0 to p2 as exact rational quadratic
-		 * patches.
-		 */
-		private List<double[]> canonicalArc(int a, int b, double[] p0, double[] p2) {
-			Constraint constraint = siteConstraint(a, b);
-			if (constraint == null) {
-				return null;
-			}
+						if (v - u <= ANG_EPS) {
+							spare.emit(incumbent, lo, hi);
+							continue;
+						}
 
-			double xa = x[a], ya = y[a];
-			double t0 = FastMath.atan2(p0[1] - ya, p0[0] - xa);
-			double t2 = FastMath.atan2(p2[1] - ya, p2[0] - xa);
+						spare.emit(incumbent, lo, u);
+						spare.emit(candidate, u, v);
+						spare.emit(incumbent, v, hi);
 
-			/*
-			 * rho is least at gap and non-positive there, so the correct branch is the
-			 * sweep that excludes it.
-			 */
-			double gap = FastMath.atan2(constraint.c, constraint.b) + Math.PI;
-			double ccw = wrap(t2 - t0);
-			boolean fromP0 = !(wrap(gap - t0) < ccw);
-			double start = fromP0 ? t0 : t2;
-			double span = fromP0 ? ccw : TWO_PI - ccw;
+						changed = true;
+					} else {
+						/*
+						 * Candidate wins [0, end] and [begin, 2pi]. The incumbent wins the intervening
+						 * interval.
+						 */
+						double u = Math.max(lo, end);
+						double v = Math.min(hi, begin);
 
-			if (!(span > 1e-13) || !Double.isFinite(span)) {
-				return null;
-			}
+						if (v - u <= ANG_EPS) {
+							spare.emit(candidate, lo, hi);
+							changed = true;
+							continue;
+						}
 
-			int parts = Math.max(1, (int) Math.ceil(span / MAX_PATCH_SPAN));
-			double[][] node = new double[parts + 1][];
-			node[0] = fromP0 ? p0 : p2;
-			node[parts] = fromP0 ? p2 : p0;
+						if (u - lo > ANG_EPS || hi - v > ANG_EPS) {
+							changed = true;
+						}
 
-			for (int i = 1; i < parts; i++) {
-				node[i] = onCurve(a, constraint, start + span * i / parts);
-				if (node[i] == null) {
-					return null;
-				}
-			}
-
-			List<double[]> out = new ArrayList<>(4 * parts + 4);
-			out.add(node[0]);
-
-			for (int i = 0; i < parts; i++) {
-				double[] shoulder = onCurve(a, constraint, start + span * (i + 0.5) / parts);
-				if (shoulder == null) {
-					return null;
-				}
-				patch(a, b, node[i], node[i + 1], shoulder, out);
-			}
-
-			if (!fromP0) {
-				Collections.reverse(out);
-			}
-			return out;
-		}
-
-		/**
-		 * Constructs one rational quadratic from its endpoints, end tangents and one
-		 * interior point, then flattens it.
-		 */
-		private void patch(int a, int b, double[] q0, double[] q2, double[] s, List<double[]> out) {
-			double[] t0 = tangent(a, b, q0), t2 = tangent(a, b, q2);
-			double[] p1 = t0 == null || t2 == null ? null : meet(q0, t0, q2, t2);
-			if (p1 == null) {
-				throw failure("Could not construct conic control point for " + a + "|" + b);
-			}
-
-			double alpha = cross(p1[0] - s[0], p1[1] - s[1], q2[0] - s[0], q2[1] - s[1]);
-			double beta = cross(q2[0] - s[0], q2[1] - s[1], q0[0] - s[0], q0[1] - s[1]);
-			double gamma = cross(q0[0] - s[0], q0[1] - s[1], p1[0] - s[0], p1[1] - s[1]);
-
-			boolean ag = alpha > 0 && gamma > 0 || alpha < 0 && gamma < 0;
-			boolean ab = alpha > 0 && beta > 0 || alpha < 0 && beta < 0;
-			double scale = Math.max(Math.abs(alpha), Math.max(Math.abs(beta), Math.abs(gamma)));
-
-			if (!ag || !ab || !(scale > 0) || !Double.isFinite(scale)) {
-				throw failure("Invalid conic barycentrics for " + a + "|" + b);
-			}
-
-			alpha /= scale;
-			beta /= scale;
-			gamma /= scale;
-			double weight = Math.abs(beta) / (2 * Math.sqrt(alpha * gamma));
-
-			if (!(weight > 0) || !Double.isFinite(weight)) {
-				throw failure("Invalid conic weight for " + a + "|" + b);
-			}
-			flatten(q0, p1, q2, weight, tol, out, 0);
-		}
-
-		private double[] tangent(int a, int b, double[] p) {
-			double ax = p[0] - x[a], ay = p[1] - y[a];
-			double bx = p[0] - x[b], by = p[1] - y[b];
-			double la = FastMath.hypot(ax, ay), lb = FastMath.hypot(bx, by);
-
-			if (!(la > 0) || !(lb > 0)) {
-				return null;
-			}
-
-			double tx = ax / la + bx / lb, ty = ay / la + by / lb;
-			return tx * tx + ty * ty > 0 && Double.isFinite(tx) && Double.isFinite(ty) ? new double[] { tx, ty } : null;
-		}
-
-		private double[] onCurve(int site, Constraint constraint, double theta) {
-			double cos = FastMath.cos(theta), sin = FastMath.sin(theta);
-			double num = constraint.num(cos, sin);
-			if (!(num > 0)) {
-				return null;
-			}
-
-			double radius = constraint.den / num;
-			double px = x[site] + radius * cos, py = y[site] + radius * sin;
-			return radius > 0 && Double.isFinite(px) && Double.isFinite(py) ? new double[] { px, py } : null;
-		}
-
-		private Constraint constraintOf(int frame, int id) {
-			return id >= 0 ? siteConstraint(frame, id) : clipConstraint(frame, id);
-		}
-
-		private Constraint siteConstraint(int i, int j) {
-			double dx = x[j] - x[i], dy = y[j] - y[i], dw = w[j] - w[i];
-			double den = 0.5 * (dx * dx + dy * dy - dw * dw);
-			return den > 0 ? new Constraint(j, dw, dx, dy, den) : null;
-		}
-
-		private Constraint clipConstraint(int i, int id) {
-			return switch (id) {
-				case CLIP_XMAX -> new Constraint(id, 0, 1, 0, bMaxX - x[i]);
-				case CLIP_XMIN -> new Constraint(id, 0, -1, 0, x[i] - bMinX);
-				case CLIP_YMAX -> new Constraint(id, 0, 0, 1, bMaxY - y[i]);
-				case CLIP_YMIN -> new Constraint(id, 0, 0, -1, y[i] - bMinY);
-				default -> throw new IllegalArgumentException("Unknown clip id " + id);
-			};
-		}
-	}
-
-	// ------------------------------------------------------------------
-	// symbolic keys and shared edges
-	// ------------------------------------------------------------------
-
-	/**
-	 * Cyclically ordered constraints meeting at a vertex. Rotation is
-	 * canonicalised; reversal is not, since it distinguishes the two possible
-	 * Apollonius vertices of the same triple.
-	 */
-	private record VKey(int a, int b, int c) implements Comparable<VKey> {
-
-		static VKey of(int a, int b, int c) {
-			int[] v = { a, b, c };
-			int first = 0;
-			for (int i = 1; i < 3; i++) {
-				if (v[i] >= 0 && (v[first] < 0 || v[i] < v[first])) {
-					first = i;
-				}
-			}
-			return new VKey(v[first], v[(first + 1) % 3], v[(first + 2) % 3]);
-		}
-
-		@Override
-		public int compareTo(VKey o) {
-			int c0 = Integer.compare(a, o.a);
-			if (c0 == 0) {
-				c0 = Integer.compare(b, o.b);
-			}
-			return c0 == 0 ? Integer.compare(c, o.c) : c0;
-		}
-	}
-
-	/**
-	 * A curve and its symbolically ordered endpoints. For a site bisector a and b
-	 * are the ordered site ids; for a clip edge both equal the negative clip id.
-	 */
-	private record EKey(int a, int b, VKey v0, VKey v1) {
-
-		static EKey of(int site, int owner, VKey from, VKey to) {
-			int a = owner < 0 ? owner : Math.min(site, owner);
-			int b = owner < 0 ? owner : Math.max(site, owner);
-			return from.compareTo(to) <= 0 ? new EKey(a, b, from, to) : new EKey(a, b, to, from);
-		}
-
-		boolean isClip() {
-			return a < 0;
-		}
-	}
-
-	private record Use(EKey key, boolean forward) {
-	}
-
-	private record SCell(int site, List<Use> boundary) {
-	}
-
-	private static final class Edge {
-
-		final EKey key;
-		final double[] p0, p1;
-		int uses, forwardUses;
-		List<Coordinate> line;
-
-		Edge(EKey key, double[] p0, double[] p1) {
-			this.key = key;
-			this.p0 = p0;
-			this.p1 = p1;
-		}
-	}
-
-	// ------------------------------------------------------------------
-	// upper envelope of sinusoids
-	// ------------------------------------------------------------------
-
-	private static Cell envelope(Constraint[] constraints) {
-		Cell envelope = new Cell(constraints);
-		envelope.k = 1;
-		envelope.owner[0] = 0;
-		envelope.start[0] = 0;
-		double radius = envelope.maxRadius();
-
-		IntList owners = new IntList(16);
-		DoubleList starts = new DoubleList(16);
-		double[] roots = new double[2], split = new double[2];
-
-		for (int f = 1; f < constraints.length; f++) {
-			if (constraints[f].minT >= radius) {
-				break;
-			}
-			envelope.insert(f, owners, starts, roots, split);
-			radius = envelope.maxRadius();
-		}
-		return envelope;
-	}
-
-	private static int crossings(Constraint f, Constraint g, double[] out) {
-		double dA = f.a * g.den - g.a * f.den;
-		double dB = f.b * g.den - g.b * f.den;
-		double dC = f.c * g.den - g.c * f.den;
-		double radius = FastMath.hypot(dB, dC);
-
-		if (!(radius > Math.abs(dA))) {
-			return 0;
-		}
-
-		double phi = FastMath.atan2(dC, dB);
-		double halfWidth = FastMath.acos(-dA / radius);
-		out[0] = phi - halfWidth;
-		out[1] = phi + halfWidth;
-		return 2;
-	}
-
-	private static final class Cell {
-
-		final Constraint[] cs;
-		int[] owner;
-		double[] start;
-		int k;
-
-		Cell(Constraint[] constraints) {
-			cs = constraints;
-			owner = new int[4 * constraints.length + 8];
-			start = new double[owner.length];
-		}
-
-		double end(int s) {
-			return s + 1 < k ? start[s + 1] : start[0] + TWO_PI;
-		}
-
-		void insert(int f, IntList newOwners, DoubleList newStarts, double[] roots, double[] split) {
-			newOwners.clear();
-			newStarts.clear();
-			Constraint candidate = cs[f];
-
-			for (int s = 0; s < k; s++) {
-				int incumbentId = owner[s];
-				Constraint incumbent = cs[incumbentId];
-				double a0 = start[s], a1 = end(s);
-				int rootCount = crossings(candidate, incumbent, roots);
-				int splitCount = 0;
-
-				for (int t = 0; t < rootCount; t++) {
-					double root = a0 + wrap(roots[t] - a0);
-					if (root > a0 + ANG_EPS && root < a1 - ANG_EPS) {
-						split[splitCount++] = root;
+						spare.emit(candidate, lo, u);
+						spare.emit(incumbent, u, v);
+						spare.emit(candidate, v, hi);
 					}
 				}
-				if (splitCount == 2 && split[0] > split[1]) {
-					double tmp = split[0];
-					split[0] = split[1];
-					split[1] = tmp;
+
+				if (!changed || spare.size == 0) {
+					return false;
 				}
 
-				double low = a0;
-				for (int t = 0; t <= splitCount; t++) {
-					double high = t < splitCount ? split[t] : a1;
-					double middle = 0.5 * (low + high);
-					double cos = FastMath.cos(middle), sin = FastMath.sin(middle);
-					int winner = candidate.num(cos, sin) * incumbent.den > incumbent.num(cos, sin) * candidate.den ? f : incumbentId;
+				spare.start[0] = 0;
 
-					if (newOwners.size == 0 || newOwners.last() != winner) {
-						newOwners.add(winner);
-						newStarts.add(low);
+				Buffer tmp = current;
+				current = spare;
+				spare = tmp;
+
+				return true;
+			}
+
+			/**
+			 * A bounded positive reciprocal envelope attains its minimum at a breakpoint.
+			 * The interior stationary minimum of any individual valid constraint is
+			 * non-positive.
+			 */
+			private double maxRadius() {
+				double maximum = 0;
+				int size = current.size;
+
+				for (int k = 0; k < size; k++) {
+					Constraint p = current.owner[(k + size - 1) % size];
+					Constraint q = current.owner[k];
+
+					if (p == q) {
+						/*
+						 * Artificial angular seam, not a vertex.
+						 */
+						continue;
 					}
-					low = high;
+
+					double angle = current.start[k];
+					double cos = FastMath.cos(angle);
+					double sin = FastMath.sin(angle);
+					double r0 = radialDistance(p, cos, sin);
+					double r1 = radialDistance(q, cos, sin);
+
+					/*
+					 * Conservatively choose the larger of two nominally equal breakpoint radii.
+					 */
+					double r = Math.max(r0, r1);
+
+					if (!Double.isFinite(r)) {
+						return Double.POSITIVE_INFINITY;
+					}
+
+					maximum = Math.max(maximum, r);
+				}
+
+				return maximum > 0 ? maximum : Double.POSITIVE_INFINITY;
+			}
+
+			private HalfEdge[] makeRing() {
+				int size = current.size;
+
+				/*
+				 * Merge the two runs belonging to the same constraint on either side of the
+				 * artificial angular seam.
+				 */
+				int first = size > 1 && current.owner[0] == current.owner[size - 1] ? 1 : 0;
+				int count = size - first;
+
+				if (count < 2) {
+					if (check) {
+						throw failure("Degenerate envelope for site " + site);
+					}
+
+					return null;
+				}
+
+				HalfEdge[] ring = new HalfEdge[count];
+
+				for (int k = 0; k < count; k++) {
+					int index = first + k;
+					int previous = k == 0 ? size - 1 : index - 1;
+					Constraint p = current.owner[previous];
+					Constraint q = current.owner[index];
+					double angle = current.start[index];
+					Vertex v = resolveVertex(site, p, q, angle);
+
+					ring[k] = new HalfEdge(site, q.id, v);
+				}
+
+				for (int k = 0; k < count; k++) {
+					ring[k].next = ring[(k + 1) % count];
+				}
+
+				return ring;
+			}
+		}
+
+		// -----------------------------------------------------------
+		// Robust local geometric predicates and vertex construction
+		// -----------------------------------------------------------
+
+		private DD discriminant(int i, int j) {
+			DD dx = DD.valueOf(x[j]).subtract(x[i]);
+			DD dy = DD.valueOf(y[j]).subtract(y[i]);
+			DD dw = DD.valueOf(w[j]).subtract(w[i]).multiply(scale);
+
+			return dx.sqr().add(dy.sqr()).subtract(dw.sqr());
+		}
+
+		/**
+		 * Resolves the intersection between two active constraints.
+		 *
+		 * The angular intersection already known from envelope construction supplies
+		 * the initial branch. Two local Newton corrections improve coordinate
+		 * consistency without solving another angular equation.
+		 */
+		private Vertex resolveVertex(int site, Constraint p, Constraint q, double angle) {
+			int mask = clipMask(p.id) | clipMask(q.id);
+
+			/*
+			 * Rectangle corners are known exactly.
+			 */
+			if (p.id < 0 && q.id < 0) {
+				double px = (mask & 1) != 0 ? xmax : xmin;
+				double py = (mask & 4) != 0 ? ymax : ymin;
+
+				return new Vertex(px, py, 0, mask);
+			}
+
+			double u = FastMath.cos(angle);
+			double v = FastMath.sin(angle);
+			double r0 = radialDistance(p, u, v);
+			double r1 = radialDistance(q, u, v);
+			double r = Math.min(r0, r1);
+
+			if (!(r > 0) || !Double.isFinite(r)) {
+				throw failure("Unresolved envelope vertex for site " + site);
+			}
+
+			double rx = r * u;
+			double ry = r * v;
+			double condition = 1;
+
+			/*
+			 * Solve:
+			 *
+			 * p.b rx + p.c ry + p.a |r| = p.den q.b rx + q.c ry + q.a |r| = q.den
+			 */
+			for (int iteration = 0; iteration < 2; iteration++) {
+				r = FastMath.hypot(rx, ry);
+
+				if (!(r > 0)) {
+					break;
+				}
+
+				u = rx / r;
+				v = ry / r;
+
+				double px = Math.fma(p.a, u, p.b);
+				double py = Math.fma(p.a, v, p.c);
+				double qx = Math.fma(q.a, u, q.b);
+				double qy = Math.fma(q.a, v, q.c);
+				double det = differenceOfProducts(px, qy, py, qx);
+				double norm = FastMath.hypot(px, py) * FastMath.hypot(qx, qy);
+
+				if (!(norm > 0)) {
+					break;
+				}
+
+				condition = Math.abs(det) / norm;
+
+				if (!(condition > 1e-14)) {
+					break;
+				}
+
+				double fp = Math.fma(p.b, rx, Math.fma(p.c, ry, Math.fma(p.a, r, -p.den)));
+				double fq = Math.fma(q.b, rx, Math.fma(q.c, ry, Math.fma(q.a, r, -q.den)));
+				double dx = differenceOfProducts(py, fq, qy, fp) / det;
+				double dy = differenceOfProducts(qx, fp, px, fq) / det;
+
+				/*
+				 * This is a local correction, not a new root search. Reject a large step that
+				 * could change branches.
+				 */
+				if (!Double.isFinite(dx) || !Double.isFinite(dy) || Math.max(Math.abs(dx), Math.abs(dy)) > 1e-4 * r) {
+					break;
+				}
+
+				rx += dx;
+				ry += dy;
+
+				if (dx == 0 && dy == 0) {
+					break;
 				}
 			}
 
-			int size = newOwners.size;
-			if (size == 0) {
+			double px = x[site] + rx;
+			double py = y[site] + ry;
+
+			if ((mask & 1) != 0) {
+				px = xmax;
+			} else if ((mask & 2) != 0) {
+				px = xmin;
+			}
+
+			if ((mask & 4) != 0) {
+				py = ymax;
+			} else if ((mask & 8) != 0) {
+				py = ymin;
+			}
+
+			if (!Double.isFinite(px) || !Double.isFinite(py)) {
+				throw failure("Non-finite vertex for site " + site);
+			}
+
+			/*
+			 * Prefer well-conditioned, local constructions when several incident cells
+			 * nominate the same topological vertex.
+			 */
+			double quality = r / Math.max(condition, 1e-15);
+
+			return new Vertex(px, py, quality, mask);
+		}
+
+		// -----------------------------------------------------------
+		// Half-edge pairing and vertex equivalence
+		// -----------------------------------------------------------
+
+		/**
+		 * Groups directed site-site edges by unordered site pair.
+		 *
+		 * Two arrays of linked lists avoid a hash-table allocation for every individual
+		 * edge. The first bucket is the smaller site index; the second is the larger
+		 * one.
+		 */
+		private void stitch() {
+			HalfEdge[] lower = new HalfEdge[n];
+			HalfEdge[] upper = new HalfEdge[n];
+			int[] touched = new int[n];
+
+			for (int i = 0; i < n; i++) {
+				HalfEdge[] ring = cells[i];
+
+				if (ring == null) {
+					continue;
+				}
+
+				for (HalfEdge h : ring) {
+					if (h.other < 0) {
+						continue;
+					}
+
+					int a = Math.min(h.site, h.other);
+
+					h.link = lower[a];
+					lower[a] = h;
+				}
+			}
+
+			for (int a = 0; a < n; a++) {
+				int count = 0;
+				HalfEdge h = lower[a];
+
+				while (h != null) {
+					HalfEdge next = h.link;
+					int b = Math.max(h.site, h.other);
+
+					if (upper[b] == null) {
+						touched[count++] = b;
+					}
+
+					h.link = upper[b];
+					upper[b] = h;
+
+					h = next;
+				}
+
+				for (int k = 0; k < count; k++) {
+					int b = touched[k];
+
+					pairGroup(a, b, upper[b]);
+
+					upper[b] = null;
+				}
+			}
+		}
+
+		private void pairGroup(int a, int b, HalfEdge head) {
+			/*
+			 * Ordinary case: one edge from each site.
+			 */
+			HalfEdge second = head.link;
+
+			if (second != null && second.link == null && head.site != second.site) {
+				HalfEdge left = head.site == a ? head : second;
+				HalfEdge right = head.site == a ? second : head;
+
+				pair(left, right);
+
 				return;
 			}
 
-			int from = size > 1 && newOwners.get(0) == newOwners.get(size - 1) ? 1 : 0;
-			k = size - from;
+			/*
+			 * A site pair may share multiple disconnected portions of the same hyperbola
+			 * branch. Order them by transverse position.
+			 */
+			int na = 0;
+			int nb = 0;
 
-			if (k > owner.length) {
-				owner = Arrays.copyOf(owner, 2 * k);
-				start = Arrays.copyOf(start, 2 * k);
+			for (HalfEdge h = head; h != null; h = h.link) {
+				if (h.site == a) {
+					na++;
+				} else {
+					nb++;
+				}
 			}
-			for (int i = 0; i < k; i++) {
-				owner[i] = newOwners.get(i + from);
-				start[i] = newStarts.get(i + from);
+
+			if (na == 0 || na != nb) {
+				defect(a, b, "Unequal half-edge counts: " + na + " and " + nb);
+
+				return;
 			}
-			if (k == 1) {
-				start[0] = 0;
+
+			HalfEdge[] as = new HalfEdge[na];
+			HalfEdge[] bs = new HalfEdge[nb];
+			double dx = x[b] - x[a];
+			double dy = y[b] - y[a];
+			double d = FastMath.hypot(dx, dy);
+			double nx = -dy / d;
+			double ny = dx / d;
+			int ia = 0;
+			int ib = 0;
+
+			for (HalfEdge h = head; h != null; h = h.link) {
+				Vertex p = h.start;
+				Vertex q = h.next.start;
+
+				/*
+				 * Midpoint of the interval in the monotonic transverse parameter, not an
+				 * angular midpoint.
+				 */
+				double s0 = projection(p.x - x[a], p.y - y[a], nx, ny);
+				double s1 = projection(q.x - x[a], q.y - y[a], nx, ny);
+
+				h.order = 0.5 * s0 + 0.5 * s1;
+
+				if (h.site == a) {
+					as[ia++] = h;
+				} else {
+					bs[ib++] = h;
+				}
+			}
+
+			Arrays.sort(as, EDGE_ORDER);
+			Arrays.sort(bs, EDGE_ORDER);
+
+			for (int k = 0; k < na; k++) {
+				pair(as[k], bs[k]);
 			}
 		}
 
-		double maxRadius() {
-			double minimum = Double.POSITIVE_INFINITY;
+		private void pair(HalfEdge a, HalfEdge b) {
+			if (a.site != b.other || b.site != a.other || a.twin != null || b.twin != null) {
+				defect(a.site, b.site, "Invalid half-edge pairing");
 
-			for (int s = 0; s < k; s++) {
-				Constraint constraint = cs[owner[s]];
-				double a0 = start[s], a1 = end(s);
+				return;
+			}
 
-				minimum = Math.min(minimum, constraint.rho(FastMath.cos(a0), FastMath.sin(a0)));
-				minimum = Math.min(minimum, constraint.rho(FastMath.cos(a1), FastMath.sin(a1)));
+			Vertex a0 = a.start.root();
+			Vertex a1 = a.next.start.root();
+			Vertex b0 = b.start.root();
+			Vertex b1 = b.next.start.root();
 
-				double low = FastMath.atan2(constraint.c, constraint.b) + Math.PI;
-				if (wrap(low - a0) < a1 - a0) {
-					minimum = Math.min(minimum, constraint.rho(FastMath.cos(low), FastMath.sin(low)));
+			/*
+			 * Different sides of the clipping rectangle cannot represent the same vertex.
+			 * Adjacent sides can, at a corner.
+			 */
+			if (!compatibleMasks(a0.mask, b1.mask) || !compatibleMasks(a1.mask, b0.mask)) {
+				defect(a.site, b.site, "Incompatible clipping endpoints");
+
+				return;
+			}
+
+			/*
+			 * This test detects grossly inconsistent arc matching. It never causes
+			 * unrelated vertices to be merged by spatial proximity: pairing has already
+			 * been established topologically.
+			 */
+			if (!consistent(a0, b1) || !consistent(a1, b0)) {
+				defect(a.site, b.site, "Inconsistent shared-edge endpoints");
+
+				return;
+			}
+
+			a.twin = b;
+			b.twin = a;
+
+			union(a0, b1);
+			union(a1, b0);
+		}
+
+		private boolean consistent(Vertex a, Vertex b) {
+			double magnitude = Math.max(Math.max(Math.abs(a.x), Math.abs(a.y)), Math.max(Math.abs(b.x), Math.abs(b.y)));
+			double roundoff = 128 * Math.ulp(magnitude);
+
+			/*
+			 * quality estimates the sensitivity of the individual vertex constructions. The
+			 * additional allowance is local rather than proportional to the global clipping
+			 * extent.
+			 */
+			double allowance = roundoff + 2e-11 * (a.quality + b.quality);
+
+			return Math.abs(a.x - b.x) <= allowance && Math.abs(a.y - b.y) <= allowance;
+		}
+
+		private void union(Vertex a, Vertex b) {
+			a = a.root();
+			b = b.root();
+
+			if (a == b) {
+				return;
+			}
+
+			if (a.rank < b.rank) {
+				Vertex temp = a;
+				a = b;
+				b = temp;
+			}
+
+			int mask = a.mask | b.mask;
+
+			if (!compatibleMasks(a.mask, b.mask)) {
+				throw failure("Conflicting vertex clipping constraints");
+			}
+
+			if (b.quality < a.quality) {
+				a.x = b.x;
+				a.y = b.y;
+				a.quality = b.quality;
+			}
+
+			a.mask = mask;
+
+			if ((mask & 1) != 0) {
+				a.x = xmax;
+			} else if ((mask & 2) != 0) {
+				a.x = xmin;
+			}
+
+			if ((mask & 4) != 0) {
+				a.y = ymax;
+			} else if ((mask & 8) != 0) {
+				a.y = ymin;
+			}
+
+			b.parent = a;
+
+			if (a.rank == b.rank) {
+				a.rank++;
+			}
+		}
+
+		private void defect(int i, int j, String reason) {
+			defectCount++;
+
+			if (check) {
+				throw failure(reason + " for sites " + i + " and " + j);
+			}
+
+			rejected[i] = true;
+			rejected[j] = true;
+		}
+
+		// -----------------------------------------------------------
+		// Shared edge generation
+		// -----------------------------------------------------------
+
+		private void flattenCellEdges(int i) {
+			HalfEdge[] ring = cells[i];
+
+			if (ring == null) {
+				return;
+			}
+
+			for (HalfEdge h : ring) {
+				if (h.other < 0) {
+					h.line = straight(h);
+					continue;
+				}
+
+				if (h.twin == null) {
+					/*
+					 * An unmatched edge was already recorded during stitching. Its incident cell is
+					 * rejected.
+					 */
+					continue;
+				}
+
+				/*
+				 * The smaller site index owns geometric construction.
+				 */
+				if (h.site > h.other) {
+					continue;
+				}
+
+				Vertex p = h.start;
+				Vertex q = h.next.start;
+				Coordinate[] line;
+
+				if (p == q || samePosition(p, q)) {
+					line = straight(h);
+				} else if (w[h.site] == w[h.other]) {
+					line = straight(h);
+				} else {
+					/*
+					 * A two-edge cell requires an interior point on at least one curved edge to
+					 * remain representable.
+					 */
+					boolean forceInterior = cells[h.site].length == 2 || cells[h.other].length == 2;
+
+					line = new Hyperbola(h.site, h.other).flatten(p, q, forceInterior);
+				}
+
+				h.line = line;
+				h.twin.line = line;
+
+				h.twin.reverse = true;
+			}
+		}
+
+		private Coordinate[] straight(HalfEdge h) {
+			Vertex a = h.start;
+			Vertex b = h.next.start;
+
+			return new Coordinate[] { output(a.x, a.y), output(b.x, b.y) };
+		}
+
+		// -----------------------------------------------------------
+		// Direct hyperbola tessellation
+		// -----------------------------------------------------------
+
+		/**
+		 * The site-pair frame has its x-axis along the focal axis and its y-axis
+		 * perpendicular to that axis.
+		 *
+		 * In this frame a bisector is:
+		 *
+		 * <pre>
+		 * X(t) = A cosh(t)
+		 * Y(t) = B sinh(t)
+		 * </pre>
+		 *
+		 * A is signed, selecting the correct branch.
+		 *
+		 * For an interval with hyperbolic midpoint m and half-span h, the tangent at m
+		 * is parallel to the chord. The exact maximum perpendicular chord deviation is:
+		 *
+		 * <pre>
+		 * |A| B (cosh(h) - 1)
+		 * -------------------
+		 * hypot(A sinh(m), B cosh(m))
+		 * </pre>
+		 *
+		 * Subdivision uses q = exp(-|t1 - t0| / 2). Its child value is simply sqrt(q),
+		 * so no hyperbolic functions are needed recursively.
+		 */
+		private final class Hyperbola {
+			final int i;
+			final int j;
+			final double ex;
+			final double ey;
+			final double nx;
+			final double ny;
+			final double A;
+			final double B;
+			final double C;
+			final double absA;
+			final double sign;
+
+			/*
+			 * The focus nearest the selected branch's vertex.
+			 */
+			final double fx;
+			final double fy;
+			final double vertexOffset;
+
+			Hyperbola(int i, int j) {
+				this.i = i;
+				this.j = j;
+
+				double dx = x[j] - x[i];
+				double dy = y[j] - y[i];
+				double d = FastMath.hypot(dx, dy);
+
+				ex = dx / d;
+				ey = dy / d;
+
+				nx = -ey;
+				ny = ex;
+
+				double dw = weightDifference(w[i], w[j]);
+
+				A = 0.5 * dw;
+				C = 0.5 * d;
+
+				absA = Math.abs(A);
+				sign = Math.copySign(1.0, A);
+
+				double b2;
+
+				if (Math.abs(d - Math.abs(dw)) <= 16 * Math.ulp(Math.max(d, Math.abs(dw)))) {
+					b2 = 0.25 * discriminant(i, j).doubleValue();
+				} else {
+					b2 = (C - absA) * (C + absA);
+				}
+
+				if (!(b2 > 0) || !Double.isFinite(b2)) {
+					throw failure("Invalid hyperbola for sites " + i + ", " + j);
+				}
+
+				B = Math.sqrt(b2);
+
+				fx = A > 0 ? x[j] : x[i];
+				fy = A > 0 ? y[j] : y[i];
+
+				/*
+				 * C - |A|, evaluated without cancellation.
+				 */
+				vertexOffset = b2 / (C + absA);
+			}
+
+			Coordinate[] flatten(Vertex p, Vertex q, boolean forceInterior) {
+				double s0 = projection(p.x - fx, p.y - fy, nx, ny);
+				double s1 = projection(q.x - fx, q.y - fy, nx, ny);
+				List<Coordinate> out = new ArrayList<>(8);
+
+				out.add(output(p.x, p.y));
+
+				/*
+				 * Split at the hyperbola vertex. On either side, both local coordinates vary
+				 * monotonically, so the maximum distance to the supporting line is also the
+				 * maximum distance to the finite chord segment.
+				 */
+				if ((s0 < 0 && s1 > 0) || (s0 > 0 && s1 < 0)) {
+					subdivide(s0, 0, intervalQ(s0, 0), out, 0);
+
+					out.add(point(0));
+
+					subdivide(0, s1, intervalQ(0, s1), out, 0);
+				} else if (s0 != s1) {
+					double q0 = intervalQ(s0, s1);
+
+					subdivide(s0, s1, q0, out, 0);
+
+					if (forceInterior && out.size() == 1) {
+						double sm = midpoint(s0, s1, q0);
+
+						if (sm != s0 && sm != s1) {
+							out.add(point(sm));
+						}
+					}
+				}
+
+				/*
+				 * Use the globally shared endpoint coordinates rather than independently
+				 * evaluating endpoint parameterizations.
+				 */
+				out.add(output(q.x, q.y));
+
+				return out.toArray(Coordinate[]::new);
+			}
+
+			/**
+			 * On one side of the vertex,
+			 *
+			 * exp(|t|) = (hypot(B, s) + |s|) / B.
+			 *
+			 * The common factor B cancels in the ratio.
+			 */
+			private double intervalQ(double s0, double s1) {
+				double e0 = FastMath.hypot(B, s0) + Math.abs(s0);
+				double e1 = FastMath.hypot(B, s1) + Math.abs(s1);
+				double lo = Math.min(e0, e1);
+				double hi = Math.max(e0, e1);
+				double q = Math.sqrt(lo) / Math.sqrt(hi);
+
+				if (!(q > 0) || !Double.isFinite(q)) {
+					throw failure("Invalid hyperbolic interval " + i + "|" + j);
+				}
+
+				return Math.min(1.0, q);
+			}
+
+			/**
+			 * At the hyperbolic midpoint:
+			 *
+			 * s_m = (s0 + s1) / (2 cosh(h)) = (s0 + s1) q / (1 + q^2).
+			 */
+			private double midpoint(double s0, double s1, double q) {
+				return (s0 + s1) * (q / (1 + q * q));
+			}
+
+			/**
+			 * Emits interior points only. Endpoints are supplied by the shared topological
+			 * vertices.
+			 */
+			private void subdivide(double s0, double s1, double q, List<Coordinate> out, int depth) {
+				double sm = midpoint(s0, s1, q);
+
+				/*
+				 * cosh(h) - 1 = (1 - q)^2 / (2q).
+				 *
+				 * This form remains accurate for short arcs.
+				 */
+				double delta = 1 - q;
+				double kMinusOne = delta * delta / (2 * q);
+
+				/*
+				 * A^2 sinh(m)^2 + B^2 cosh(m)^2 = B^2 + C^2 (s_m / B)^2.
+				 */
+				double speed = FastMath.hypot(B, C * (sm / B));
+				double sagitta = absA * (B / speed) * kMinusOne;
+
+				if (Double.isFinite(sagitta) && sagitta <= tol) {
+					return;
+				}
+
+				if (depth >= MAX_SUBDIVISION_DEPTH || sm == s0 || sm == s1 || !(q < 1)) {
+					throw failure("Hyperbola subdivision did not converge: " + i + "|" + j);
+				}
+
+				double childQ = Math.sqrt(q);
+
+				subdivide(s0, sm, childQ, out, depth + 1);
+
+				out.add(point(sm));
+
+				subdivide(sm, s1, childQ, out, depth + 1);
+			}
+
+			/**
+			 * Evaluates a hyperbola point from its transverse coordinate. Uses an offset
+			 * from the nearer focus to avoid subtracting nearly equal focal and semi-axis
+			 * distances at the vertex.
+			 */
+			private Coordinate point(double s) {
+				double sinh = s / B;
+				double cosh = FastMath.hypot(1, sinh);
+
+				/*
+				 * cosh(t) - 1 = sinh(t)^2 / (cosh(t) + 1).
+				 */
+				double coshMinusOne = sinh * (sinh / (cosh + 1));
+				double offset = sign * Math.fma(absA, coshMinusOne, -vertexOffset);
+				double px = Math.fma(offset, ex, Math.fma(s, nx, fx));
+				double py = Math.fma(offset, ey, Math.fma(s, ny, fy));
+
+				if (!Double.isFinite(px) || !Double.isFinite(py)) {
+					throw failure("Non-finite hyperbola point " + i + "|" + j);
+				}
+
+				return output(px, py);
+			}
+		}
+
+		// -----------------------------------------------------------
+		// Polygon assembly
+		// -----------------------------------------------------------
+
+		private List<Polygon> polygons(int i) {
+			HalfEdge[] edges = cells[i];
+
+			if (edges == null || rejected[i]) {
+				return List.of();
+			}
+
+			int capacity = 1;
+
+			for (HalfEdge edge : edges) {
+				if (edge.line == null) {
+					if (check) {
+						throw failure("Missing geometry for site " + i);
+					}
+
+					return List.of();
+				}
+
+				capacity += edge.line.length - 1;
+			}
+
+			List<Coordinate> ring = new ArrayList<>(capacity);
+
+			for (HalfEdge h : edges) {
+				append(ring, h.line, h.reverse);
+			}
+
+			if (ring.size() < 4) {
+				if (check) {
+					throw failure("Collapsed polygon for site " + i);
+				}
+
+				return List.of();
+			}
+
+			Coordinate first = ring.get(0);
+			Coordinate last = ring.get(ring.size() - 1);
+
+			if (!first.equals2D(last)) {
+				throw failure("Open polygon ring for site " + i);
+			}
+
+			Polygon polygon = gf.createPolygon(ring.toArray(Coordinate[]::new));
+
+			if (check) {
+				validatePolygon(polygon, i);
+			}
+
+			if (!trim || clip.contains(polygon.getEnvelopeInternal())) {
+				polygon.setUserData(i);
+
+				return List.of(polygon);
+			}
+
+			if (!clip.intersects(polygon.getEnvelopeInternal())) {
+				return List.of();
+			}
+
+			Geometry clipped = polygon.intersection(clipGeometry);
+			List<Polygon> result = new ArrayList<>(1);
+
+			collectPolygons(clipped, i, result);
+
+			return result;
+		}
+
+		/**
+		 * Copies coordinates into the output polygon to avoid aliasing mutable JTS
+		 * coordinates between independently editable polygons.
+		 */
+		private void append(List<Coordinate> ring, Coordinate[] line, boolean reverse) {
+			int start = reverse ? line.length - 1 : 0;
+			int step = reverse ? -1 : 1;
+
+			if (!ring.isEmpty()) {
+				Coordinate previous = ring.get(ring.size() - 1);
+
+				if (!previous.equals2D(line[start])) {
+					throw failure("Disconnected half-edge geometry");
+				}
+
+				start += step;
+			}
+
+			for (int k = start; k >= 0 && k < line.length; k += step) {
+				Coordinate p = line[k];
+
+				if (ring.isEmpty() || !ring.get(ring.size() - 1).equals2D(p)) {
+					ring.add(new Coordinate(p));
 				}
 			}
-			return minimum > 0 ? 1 / minimum : Double.POSITIVE_INFINITY;
+		}
+
+		private void collectPolygons(Geometry geometry, int site, List<Polygon> out) {
+			if (geometry.isEmpty()) {
+				return;
+			}
+
+			if (geometry instanceof Polygon polygon) {
+				if (check) {
+					validatePolygon(polygon, site);
+				}
+
+				polygon.setUserData(site);
+				out.add(polygon);
+			} else if (geometry instanceof GeometryCollection collection) {
+				for (int i = 0; i < collection.getNumGeometries(); i++) {
+					collectPolygons(collection.getGeometryN(i), site, out);
+				}
+			}
+		}
+
+		private void validatePolygon(Polygon polygon, int site) {
+			IsValidOp validation = new IsValidOp(polygon);
+
+			if (!validation.isValid()) {
+				throw failure("Invalid polygon for site " + site + ": " + validation.getValidationError());
+			}
 		}
 	}
 
-	private static final class Constraint implements Comparable<Constraint> {
+	// ---------------------------------------------------------------
+	// Envelope data
+	// ---------------------------------------------------------------
 
+	/**
+	 * Unnormalized reciprocal-radius constraint:
+	 *
+	 * rho(t) = (a + b cos(t) + c sin(t)) / den
+	 *
+	 * Keeping the denominator separate avoids explicitly forming very large
+	 * reciprocal coefficients for nearly dominated sites.
+	 */
+	private static final class Constraint {
 		final int id;
-		final double a, b, c, den, minT;
+		final double a;
+		final double b;
+		final double c;
+		final double den;
 
 		Constraint(int id, double a, double b, double c, double den) {
 			this.id = id;
@@ -904,218 +1746,276 @@ public class AdditivelyWeightedVoronoi {
 			this.b = b;
 			this.c = c;
 			this.den = den;
-			minT = den / (a + FastMath.hypot(b, c));
 		}
 
-		double num(double cos, double sin) {
-			return a + b * cos + c * sin;
-		}
-
-		double rho(double cos, double sin) {
-			return num(cos, sin) / den;
-		}
-
-		@Override
-		public int compareTo(Constraint other) {
-			return Double.compare(minT, other.minT);
+		double numerator(double cos, double sin) {
+			return Math.fma(b, cos, Math.fma(c, sin, a));
 		}
 	}
-
-	// ------------------------------------------------------------------
-	// rational quadratic flattening
-	// ------------------------------------------------------------------
 
 	/**
-	 * Flattens a rational quadratic by shoulder subdivision. A segment is accepted
-	 * only when its analytic sagitta does not exceed tolerance.
+	 * Piecewise-constant owner function over [0, 2pi].
 	 */
-	private static void flatten(double[] p0, double[] p1, double[] p2, double weight, double tolerance, List<double[]> out, int depth) {
+	private static final class Buffer {
+		Constraint[] owner;
+		double[] start;
+		int size;
 
-		double ex = p2[0] - p0[0], ey = p2[1] - p0[1];
-		double length = FastMath.hypot(ex, ey);
-		if (!(length > 0) || !(weight > 0) || !Double.isFinite(weight)) {
-			throw failure("Degenerate rational quadratic");
+		Buffer(int capacity) {
+			owner = new Constraint[capacity];
+			start = new double[capacity];
 		}
 
-		double controlDistance = Math.abs(ex / length * (p1[1] - p0[1]) - ey / length * (p1[0] - p0[0]));
-		double sagitta = controlDistance * weight / (1 + weight);
-
-		if (Double.isFinite(sagitta) && sagitta <= tolerance) {
-			out.add(p2);
-			return;
-		}
-		if (depth >= 64) {
-			throw failure("Rational quadratic did not converge");
+		void clear() {
+			/*
+			 * The arrays are reused by the worker. References are overwritten on subsequent
+			 * insertions.
+			 */
+			size = 0;
 		}
 
-		double alpha = weight / (1 + weight);
-		double[] q1 = { p0[0] + alpha * (p1[0] - p0[0]), p0[1] + alpha * (p1[1] - p0[1]) };
-		double[] q2 = { p2[0] + alpha * (p1[0] - p2[0]), p2[1] + alpha * (p1[1] - p2[1]) };
-		double[] shoulder = { q1[0] + 0.5 * (q2[0] - q1[0]), q1[1] + 0.5 * (q2[1] - q1[1]) };
-		double childWeight = Math.sqrt(0.5 * (1 + weight));
+		void add(Constraint constraint, double angle) {
+			if (size == owner.length) {
+				int capacity = size << 1;
 
-		if (!finite(q1) || !finite(q2) || !finite(shoulder) || !Double.isFinite(childWeight)) {
-			throw failure("Non-finite rational quadratic");
+				owner = Arrays.copyOf(owner, capacity);
+				start = Arrays.copyOf(start, capacity);
+			}
+
+			owner[size] = constraint;
+			start[size] = angle;
+
+			size++;
 		}
 
-		flatten(p0, q1, shoulder, childWeight, tolerance, out, depth + 1);
-		flatten(shoulder, q2, p2, childWeight, tolerance, out, depth + 1);
+		void emit(Constraint constraint, double lo, double hi) {
+			if (!(hi - lo > ANG_EPS)) {
+				return;
+			}
+
+			if (size > 0 && owner[size - 1] == constraint) {
+				return;
+			}
+
+			add(constraint, size == 0 ? 0 : lo);
+		}
 	}
 
-	// ------------------------------------------------------------------
-	// helpers
-	// ------------------------------------------------------------------
+	// ---------------------------------------------------------------
+	// Topological data
+	// ---------------------------------------------------------------
 
-	private static Envelope defaultClip(Envelope dataEnv, double maxAbsWeight) {
-		double diagonal = dataEnv.getDiameter();
+	private static final class Vertex {
+		double x;
+		double y;
+		double quality;
+		int mask;
+		int rank;
+		Vertex parent;
+
+		Vertex(double x, double y, double quality, int mask) {
+			this.x = x;
+			this.y = y;
+			this.quality = quality;
+			this.mask = mask;
+
+			parent = this;
+		}
+
+		Vertex root() {
+			Vertex p = this;
+
+			while (p.parent != p) {
+				p = p.parent;
+			}
+
+			Vertex current = this;
+
+			while (current.parent != current) {
+				Vertex next = current.parent;
+
+				current.parent = p;
+				current = next;
+			}
+
+			return p;
+		}
+	}
+
+	private static final class HalfEdge {
+		final int site;
+		final int other;
+		Vertex start;
+		HalfEdge next;
+		HalfEdge twin;
+
+		/*
+		 * Temporary linked-list and sorting fields used during stitching.
+		 */
+		HalfEdge link;
+		double order;
+		Coordinate[] line;
+		boolean reverse;
+
+		HalfEdge(int site, int other, Vertex start) {
+			this.site = site;
+			this.other = other;
+			this.start = start;
+		}
+	}
+
+	private static final Comparator<HalfEdge> EDGE_ORDER = Comparator.comparingDouble(h -> h.order);
+
+	private static final class Node {
+		int lo;
+		int hi;
+		double xmin;
+		double ymin;
+		double xmax;
+		double ymax;
+		double maxWeight;
+		Node left;
+		Node right;
+	}
+
+	private record SiteKey(double x, double y) {
+		static SiteKey of(double x, double y) {
+			/*
+			 * Canonicalize signed zeros to match coordinate == semantics.
+			 */
+			return new SiteKey(x == 0 ? 0 : x, y == 0 ? 0 : y);
+		}
+	}
+
+	// ---------------------------------------------------------------
+	// Numerical and miscellaneous helpers
+	// ---------------------------------------------------------------
+
+	private static double radialDistance(Constraint c, double cos, double sin) {
+		double numerator = c.numerator(cos, sin);
+
+		return numerator > 0 ? c.den / numerator : Double.POSITIVE_INFINITY;
+	}
+
+	private static double conservativeRadius(double r) {
+		if (!Double.isFinite(r)) {
+			return Double.POSITIVE_INFINITY;
+		}
+
+		return Math.nextUp(r * (1 + 1e-12));
+	}
+
+	/**
+	 * Compensated difference of products, using fused multiply-add to recover the
+	 * rounding error in the second product.
+	 */
+	private static double differenceOfProducts(double a, double b, double c, double d) {
+		double cd = c * d;
+		double error = Math.fma(-c, d, cd);
+
+		return Math.fma(a, b, -cd) + error;
+	}
+
+	private static double projection(double x, double y, double nx, double ny) {
+		return Math.fma(x, nx, y * ny);
+	}
+
+	private static boolean samePosition(Vertex a, Vertex b) {
+		return a.x == b.x && a.y == b.y;
+	}
+
+	private static int clipMask(int id) {
+		return switch (id) {
+			case RIGHT -> 1;
+			case LEFT -> 2;
+			case TOP -> 4;
+			case BOTTOM -> 8;
+			default -> 0;
+		};
+	}
+
+	private static boolean compatibleMasks(int a, int b) {
+		int union = a | b;
+
+		return (union & 3) != 3 && (union & 12) != 12;
+	}
+
+	/**
+	 * Used only for atan2 +/- acos results, which already lie within [-2pi, 2pi].
+	 */
+	private static double positiveAngle(double angle) {
+		if (angle < 0) {
+			angle += TWO_PI;
+		}
+
+		if (angle >= TWO_PI) {
+			angle -= TWO_PI;
+		}
+
+		return angle;
+	}
+
+	private static double clamp(double v, double lo, double hi) {
+		return Math.max(lo, Math.min(hi, v));
+	}
+
+	private static double maxAbs(Envelope e) {
+		return Math.max(Math.max(Math.abs(e.getMinX()), Math.abs(e.getMaxX())), Math.max(Math.abs(e.getMinY()), Math.abs(e.getMaxY())));
+	}
+
+	private static Envelope defaultClip(Envelope data, double minWeight, double maxWeight) {
+		double diagonal = data.getDiameter();
+
 		if (!(diagonal > 0)) {
 			diagonal = 1;
 		}
-		double half = BOUNDS_SCALE * (diagonal + 2 * maxAbsWeight + 1);
-		Coordinate centre = dataEnv.centre();
-		return new Envelope(centre.x - half, centre.x + half, centre.y - half, centre.y + half);
-	}
 
-	private static double[] meet(double[] p, double[] u, double[] q, double[] v) {
-		double denominator = cross(u[0], u[1], v[0], v[1]);
-		if (denominator == 0 || !Double.isFinite(denominator)) {
-			return null;
+		/*
+		 * A common additive weight offset does not change the diagram. Use the weight
+		 * range rather than absolute weight magnitudes.
+		 */
+		double range = maxWeight - minWeight;
+
+		if (!Double.isFinite(range)) {
+			range = diagonal;
 		}
-		double t = cross(q[0] - p[0], q[1] - p[1], v[0], v[1]) / denominator;
-		double px = p[0] + t * u[0], py = p[1] + t * u[1];
-		return Double.isFinite(px) && Double.isFinite(py) ? new double[] { px, py } : null;
+
+		double half = DEFAULT_BOUNDS_SCALE * (diagonal + 2 * range + 1);
+		double cx = 0.5 * data.getMinX() + 0.5 * data.getMaxX();
+		double cy = 0.5 * data.getMinY() + 0.5 * data.getMaxY();
+
+		/*
+		 * Ensure that a translated single-site dataset still receives a representable
+		 * bounding rectangle.
+		 */
+		half = Math.max(half, 8 * Math.ulp(Math.max(Math.abs(cx), Math.abs(cy))));
+
+		return new Envelope(cx - half, cx + half, cy - half, cy + half);
 	}
 
-	private static double cross(double ax, double ay, double bx, double by) {
-		return ax * by - ay * bx;
+	private static void validateBounds(Envelope bounds) {
+		if (bounds.isNull() || !(bounds.getWidth() > 0) || !(bounds.getHeight() > 0) || !Double.isFinite(bounds.getWidth())
+				|| !Double.isFinite(bounds.getHeight()) || !Double.isFinite(bounds.getMinX()) || !Double.isFinite(bounds.getMaxX())
+				|| !Double.isFinite(bounds.getMinY()) || !Double.isFinite(bounds.getMaxY())) {
+			throw new IllegalArgumentException("Bounds must be finite and non-empty");
+		}
 	}
 
-	private static double wrap(double angle) {
-		double value = angle % TWO_PI;
-		return value < 0 ? value + TWO_PI : value;
+	private static int mapCapacity(int n) {
+		return (int) Math.min(Integer.MAX_VALUE - 8L, Math.max(16L, 4L * n / 3 + 1));
 	}
 
-	private static boolean finite(double[] point) {
-		return Double.isFinite(point[0]) && Double.isFinite(point[1]);
-	}
-
-	private static Coordinate coord(double[] point) {
-		return new Coordinate(point[0], point[1]);
+	private static void forRange(int size, boolean parallel, IntConsumer action) {
+		if (parallel) {
+			IntStream.range(0, size).parallel().forEach(action);
+		} else {
+			for (int i = 0; i < size; i++) {
+				action.accept(i);
+			}
+		}
 	}
 
 	private static IllegalStateException failure(String message) {
 		return new IllegalStateException(message);
-	}
-
-	// ------------------------------------------------------------------
-	// disk R-tree
-	// ------------------------------------------------------------------
-
-	private static final class DiskIndex {
-
-		private final HPRtree tree = new HPRtree();
-		private final Integer[] boxed;
-
-		DiskIndex(double[] x, double[] y, double[] w) {
-			boxed = new Integer[x.length];
-			for (int i = 0; i < x.length; i++) {
-				boxed[i] = i;
-				double radius = Math.max(w[i], 0);
-				tree.insert(new Envelope(x[i] - radius, x[i] + radius, y[i] - radius, y[i] + radius), boxed[i]);
-			}
-			tree.build();
-		}
-
-		void query(double x, double y, double expand, IntList out) {
-			if (!Double.isFinite(expand)) {
-				all(out);
-				return;
-			}
-			Envelope envelope = new Envelope(x, x, y, y);
-			if (expand > 0) {
-				envelope.expandBy(expand);
-			}
-			tree.query(envelope, new Collector(out));
-		}
-
-		void all(IntList out) {
-			for (int i = 0; i < boxed.length; i++) {
-				out.add(i);
-			}
-		}
-
-		private record Collector(IntList out) implements ItemVisitor {
-			@Override
-			public void visitItem(Object item) {
-				out.add((Integer) item);
-			}
-		}
-	}
-
-	// ------------------------------------------------------------------
-	// primitive lists
-	// ------------------------------------------------------------------
-
-	private static final class IntList {
-
-		int[] values;
-		int size;
-
-		IntList(int capacity) {
-			values = new int[Math.max(4, capacity)];
-		}
-
-		void add(int value) {
-			if (size == values.length) {
-				values = Arrays.copyOf(values, size * 2);
-			}
-			values[size++] = value;
-		}
-
-		int get(int index) {
-			return values[index];
-		}
-
-		int last() {
-			return values[size - 1];
-		}
-
-		void clear() {
-			size = 0;
-		}
-
-		boolean contains(int value) {
-			for (int i = 0; i < size; i++) {
-				if (values[i] == value) {
-					return true;
-				}
-			}
-			return false;
-		}
-	}
-
-	private static final class DoubleList {
-
-		double[] values;
-		int size;
-
-		DoubleList(int capacity) {
-			values = new double[Math.max(4, capacity)];
-		}
-
-		void add(double value) {
-			if (size == values.length) {
-				values = Arrays.copyOf(values, size * 2);
-			}
-			values[size++] = value;
-		}
-
-		double get(int index) {
-			return values[index];
-		}
-
-		void clear() {
-			size = 0;
-		}
 	}
 }
