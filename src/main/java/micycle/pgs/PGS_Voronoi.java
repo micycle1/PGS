@@ -6,14 +6,12 @@ import static micycle.pgs.PGS.GEOM_FACTORY;
 
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-import org.locationtech.jts.coverage.CoverageSimplifier;
 import org.locationtech.jts.coverage.CoverageUnion;
 import org.locationtech.jts.densify.Densifier;
 import org.locationtech.jts.geom.Coordinate;
@@ -278,7 +276,7 @@ public final class PGS_Voronoi {
 			List<Vertex> newSites = new ArrayList<>(vertices.size());
 			for (ThiessenPolygon p : v.getPolygons()) {
 				final Vertex newSite;
-				final PVector centroid = computeCentroid(p);
+				final PVector centroid = PGS.toPVector(computeCentroid(p));
 				if (p.getVertex().getIndex() == 0 || steinerPoints == null) {
 					PVector site = new PVector((float) p.getVertex().x, (float) p.getVertex().y);
 					site.add(PVector.sub(centroid, site).mult(1.5f)); // over-relax (1.5x)
@@ -530,13 +528,6 @@ public final class PGS_Voronoi {
 		AdditivelyWeightedVoronoi vd = new AdditivelyWeightedVoronoi(GEOM_FACTORY, 0.25);
 		List<? extends Geometry> cells = vd.computeCells(sites, e);
 
-		// Produces rather dense output, so simplify using conservative DCE relevance
-		final DCETerminationCallback dceCallback = (currentVertex, relevance, verticesRemaining) -> relevance >= 10;
-		cells = cells.stream().map(cell -> {
-			var ring = DiscreteCurveEvolution.process((LineString) cell.getBoundary(), dceCallback);
-			return ring;
-		}).toList();
-
 		var awvd = toPShape(cells);
 		PGS_Conversion.setAllFillColor(awvd, Colors.WHITE);
 		PGS_Conversion.setAllStrokeColor(awvd, Colors.PINK, 2);
@@ -683,8 +674,8 @@ public final class PGS_Voronoi {
 	 * a set of <b>weighted</b> sites, with no clipping bounds.
 	 * <p>
 	 * Each site is given as a {@link PVector} where {@code (.x, .y)} is the site
-	 * location and {@code .z} is its <b>radius</b>: the site is treated as a circle,
-	 * and its power weight is {@code .z²}. See
+	 * location and {@code .z} is its <b>radius</b>: the site is treated as a
+	 * circle, and its power weight is {@code .z²}. See
 	 * {@link #powerDiagram(Collection, double[])} for details.
 	 * <h3>Intuition</h3> A power diagram is the weighted analogue of a standard
 	 * Voronoi diagram, but it still produces <b>straight-edged (polygonal)
@@ -697,9 +688,8 @@ public final class PGS_Voronoi {
 	 * <b>linear</b>.
 	 *
 	 * @param weightedSites collection of sites encoded as PVectors:
-	 *                      {@code (.x, .y)} = position, {@code .z} = radius (in
-	 *                      the same units as x/y; the weight used is
-	 *                      {@code .z²})
+	 *                      {@code (.x, .y)} = position, {@code .z} = radius (in the
+	 *                      same units as x/y; the weight used is {@code .z²})
 	 * @return a GROUP {@link PShape} whose children are the (closed) polygonal
 	 *         cells of the power diagram; empty/degenerate cells are omitted
 	 * @see #powerDiagram(Collection, double[])
@@ -722,14 +712,14 @@ public final class PGS_Voronoi {
 	 * Because {@code .z} is squared internally, pass a radius, not a weight:
 	 * <ul>
 	 * <li>To use circles directly (e.g. from a circle packing, where {@code .z} is
-	 * already the radius), pass them as they are. The boundary between two cells
-	 * is the radical axis of their circles, so tangent circles meet their cell
+	 * already the radius), pass them as they are. The boundary between two cells is
+	 * the radical axis of their circles, so tangent circles meet their cell
 	 * boundary at the point of tangency.</li>
 	 * <li>To use a power weight {@code w} directly, pass {@code .z = sqrt(w)}.
 	 * Passing {@code w} itself squares it, so the largest weights dominate and one
 	 * cell can swallow the whole diagram.</li>
-	 * <li>The sign of {@code .z} is ignored, and {@code .z = 0} for every site gives
-	 * an ordinary Voronoi diagram.</li>
+	 * <li>The sign of {@code .z} is ignored, and {@code .z = 0} for every site
+	 * gives an ordinary Voronoi diagram.</li>
 	 * </ul>
 	 * <h3>Intuition</h3> A power diagram is the weighted analogue of a standard
 	 * Voronoi diagram, but it still produces <b>straight-edged (polygonal)
@@ -749,9 +739,8 @@ public final class PGS_Voronoi {
 	 * comparable to the spacing shift the boundaries visibly.
 	 *
 	 * @param weightedSites collection of sites encoded as PVectors:
-	 *                      {@code (.x, .y)} = position, {@code .z} = radius (in
-	 *                      the same units as x/y; the weight used is
-	 *                      {@code .z²})
+	 *                      {@code (.x, .y)} = position, {@code .z} = radius (in the
+	 *                      same units as x/y; the weight used is {@code .z²})
 	 * @param bounds        optional clipping bounds as
 	 *                      {@code [minX, minY, maxX, maxY]}. If {@code null}, the
 	 *                      diagram is left unclipped.
@@ -832,16 +821,38 @@ public final class PGS_Voronoi {
 		return p;
 	}
 
-	private static PVector computeCentroid(ThiessenPolygon polygon) {
-		double xSum = 0;
-		double ySum = 0;
-		int n = 0;
-		for (IQuadEdge e : polygon.getEdges()) {
-			xSum += e.getA().x;
-			ySum += e.getA().y;
-			n++;
+	private static Coordinate computeCentroid(ThiessenPolygon polygon) {
+		final Vertex site = polygon.getVertex();
+
+		// Translate to a local origin to reduce cancellation.
+		final double ox = site.x;
+		final double oy = site.y;
+
+		double area2 = 0;
+		double cx = 0;
+		double cy = 0;
+
+		for (IQuadEdge edge : polygon.getEdges()) {
+			final Vertex a = edge.getA();
+			final Vertex b = edge.getB();
+
+			final double ax = a.x - ox;
+			final double ay = a.y - oy;
+			final double bx = b.x - ox;
+			final double by = b.y - oy;
+
+			final double cross = ax * by - bx * ay;
+
+			area2 += cross;
+			cx += (ax + bx) * cross;
+			cy += (ay + by) * cross;
 		}
-		return new PVector((float) xSum / n, (float) ySum / n);
+
+		if (area2 == 0 || !Double.isFinite(area2)) {
+			return new Coordinate(ox, oy);
+		}
+
+		return new Coordinate(ox + cx / (3 * area2), oy + cy / (3 * area2));
 	}
 
 	private static List<Vertex> toVertex(Coordinate[] coords) {

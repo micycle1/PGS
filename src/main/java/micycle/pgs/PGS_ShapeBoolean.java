@@ -324,26 +324,62 @@ public final class PGS_ShapeBoolean {
 	}
 
 	/**
+	 * Merges a collection of mesh faces into a single shape representing the
+	 * outline of the whole mesh.
+	 * <p>
+	 * The faces should form a <i>coverage</i>: they don't overlap, and wherever two
+	 * faces touch they share the same edges, with matching vertices (as produced by
+	 * a triangulation, Voronoi diagram or any of the tilings in
+	 * {@link PGS_Tiling}). Under that assumption the faces can be merged by simply
+	 * discarding shared edges, which is much faster than a general-purpose union.
+	 * If the coverage union fails (for example, because faces overlap or adjacent
+	 * edges don't match), the method falls back to a slower general union.
+	 * <p>
+	 * Holes in the mesh (regions enclosed by faces but not covered by any face)
+	 * are kept as holes in the output. Faces that don't touch the rest of the
+	 * mesh produce separate polygons, in which case the result is a GROUP shape
+	 * with one child per connected component.
+	 * <p>
+	 * If the collection contains a single face, that face is returned as-is (not
+	 * a copy).
+	 *
+	 * @param faces collection of polygonal faces comprising a mesh; faces should
+	 *              not overlap, and adjacent faces should share edges exactly
+	 * @return a polygon representing the outline of the mesh (including any holes),
+	 *         or a GROUP of polygons if the mesh has several disconnected parts
 	 * @see #unionMesh(PShape)
-	 * @param faces collection of faces comprising a mesh
-	 * @return A single PShape representing the boundary of the mesh.
 	 */
 	public static PShape unionMesh(final Collection<PShape> faces) {
 		return unionMesh(PGS_Conversion.flatten(faces));
 	}
 
 	/**
-	 * Merges a mesh-like PShape (i.e., a GROUP PShape whose children represent
-	 * faces with shared edges) into a single shape that denotes the boundary of the
-	 * entire mesh. This method is specifically optimized for meshes and
-	 * significantly outperforms other methods of unioning the mesh faces.
+	 * Merges a mesh (a GROUP shape whose children are its faces) into a single
+	 * shape representing the outline of the whole mesh.
 	 * <p>
-	 * The mesh can contain holes and these will be correctly processed and
-	 * reflected in the final output.
+	 * The faces should form a <i>coverage</i>: they don't overlap, and wherever two
+	 * faces touch they share the same edges, with matching vertices (as produced by
+	 * a triangulation, Voronoi diagram or any of the tilings in
+	 * {@link PGS_Tiling}). Under that assumption the faces can be merged by simply
+	 * discarding shared edges, which is much faster than a general-purpose union.
+	 * If the coverage union fails (for example, because faces overlap or adjacent
+	 * edges don't match), the method falls back to a slower general union.
+	 * <p>
+	 * Holes in the mesh (regions enclosed by faces but not covered by any face)
+	 * are kept as holes in the output. Faces that don't touch the rest of the
+	 * mesh produce separate polygons, in which case the result is a GROUP shape
+	 * with one child per connected component.
+	 * <p>
+	 * If {@code mesh} has exactly one child, that child is returned as-is (not a
+	 * copy). If {@code mesh} is not a GROUP shape, or has no children, it is
+	 * returned unchanged.
 	 *
-	 * @param mesh A GROUP PShape, where each child shape forms part of a mesh,
-	 *             meaning they join or overlap at edges.
-	 * @return A single PShape representing the boundary of the mesh.
+	 * @param mesh a GROUP shape whose children are the polygonal faces of a mesh;
+	 *             faces should not overlap, and adjacent faces should share edges
+	 *             exactly
+	 * @return a polygon representing the outline of the mesh (including any holes),
+	 *         or a GROUP of polygons if the mesh has several disconnected parts
+	 * @see #unionMesh(Collection)
 	 * @since 1.2.0
 	 */
 	public static PShape unionMesh(final PShape mesh) {

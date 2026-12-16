@@ -71,7 +71,6 @@ import net.jafama.FastMath;
  * @author Michael Carleton
  */
 public class AdditivelyWeightedVoronoi {
-	
 	private static final double PI = Math.PI;
 	private static final double TWO_PI = 2 * PI;
 	private static final int RIGHT = -1;
@@ -151,7 +150,6 @@ public class AdditivelyWeightedVoronoi {
 
 		Run run = new Run(sites, bounds, strict);
 		List<Polygon> result = run.compute();
-
 		defects = run.defectCount;
 
 		return result;
@@ -185,13 +183,10 @@ public class AdditivelyWeightedVoronoi {
 
 		Run(List<Coordinate> sites, Envelope bounds, boolean check) {
 			this.check = check;
-
 			n = sites.size();
-
 			x = new double[n];
 			y = new double[n];
 			w = new double[n];
-
 			Envelope data = new Envelope();
 			double minWeight = Double.POSITIVE_INFINITY;
 			double maxWeight = Double.NEGATIVE_INFINITY;
@@ -205,10 +200,8 @@ public class AdditivelyWeightedVoronoi {
 
 				x[i] = p.x;
 				y[i] = p.y;
-
 				double z = p.getZ();
 				w[i] = Double.isFinite(z) ? z : 0;
-
 				minWeight = Math.min(minWeight, w[i]);
 				maxWeight = Math.max(maxWeight, w[i]);
 
@@ -216,7 +209,6 @@ public class AdditivelyWeightedVoronoi {
 			}
 
 			active = deduplicate();
-
 			clip = bounds == null ? defaultClip(data, minWeight, maxWeight) : new Envelope(bounds);
 
 			validateBounds(clip);
@@ -247,7 +239,6 @@ public class AdditivelyWeightedVoronoi {
 			}
 
 			trim = external;
-
 			clipGeometry = trim ? gf.toGeometry(clip) : null;
 
 			/*
@@ -258,12 +249,9 @@ public class AdditivelyWeightedVoronoi {
 			 * losing small differences through an unnecessary common-offset subtraction.
 			 */
 			double magnitude = maxAbs(box);
-
 			shift = -Math.getExponent(magnitude);
 			scale = Math.scalb(1.0, shift);
-
 			double scaledTolerance = Math.scalb(tolerance, shift);
-
 			tol = scaledTolerance > 0 ? scaledTolerance : Double.MIN_VALUE;
 
 			for (int i = 0; i < n; i++) {
@@ -287,7 +275,6 @@ public class AdditivelyWeightedVoronoi {
 			}
 
 			index = new SpatialIndex();
-
 			cells = new HalfEdge[n][];
 			rejected = new boolean[n];
 		}
@@ -337,12 +324,6 @@ public class AdditivelyWeightedVoronoi {
 			/*
 			 * Stage 4: assemble polygons from shared geometry.
 			 */
-			IntStream stream = IntStream.range(0, active.length);
-
-			if (active.length >= PARALLEL_THRESHOLD) {
-				stream = stream.parallel();
-			}
-
 			/*
 			 * active is reordered by the KD-tree. Use ascending site order for the public
 			 * result.
@@ -427,10 +408,8 @@ public class AdditivelyWeightedVoronoi {
 
 			private Node build(int lo, int hi) {
 				Node node = new Node();
-
 				node.lo = lo;
 				node.hi = hi;
-
 				double minX = Double.POSITIVE_INFINITY;
 				double minY = Double.POSITIVE_INFINITY;
 				double maxX = Double.NEGATIVE_INFINITY;
@@ -439,13 +418,10 @@ public class AdditivelyWeightedVoronoi {
 
 				for (int k = lo; k < hi; k++) {
 					int i = active[k];
-
 					minX = Math.min(minX, x[i]);
 					maxX = Math.max(maxX, x[i]);
-
 					minY = Math.min(minY, y[i]);
 					maxY = Math.max(maxY, y[i]);
-
 					maxW = Math.max(maxW, w[i]);
 				}
 
@@ -488,10 +464,8 @@ public class AdditivelyWeightedVoronoi {
 
 						if (i <= j) {
 							int t = active[i];
-
 							active[i] = active[j];
 							active[j] = t;
-
 							i++;
 							j--;
 						}
@@ -536,11 +510,9 @@ public class AdditivelyWeightedVoronoi {
 
 			HalfEdge[] build(int i) {
 				site = i;
-
 				sx = x[i];
 				sy = y[i];
 				sw = w[i];
-
 				dominated = false;
 
 				initialiseClip();
@@ -583,7 +555,6 @@ public class AdditivelyWeightedVoronoi {
 				current.add(right, FastMath.atan2(-b, r) + TWO_PI);
 
 				radius = FastMath.hypot(Math.max(l, r), Math.max(t, b));
-
 				radius = conservativeRadius(radius);
 			}
 
@@ -645,12 +616,9 @@ public class AdditivelyWeightedVoronoi {
 
 				if (secondBound < firstBound) {
 					Node tmp = first;
-
 					first = second;
 					second = tmp;
-
 					double t = firstBound;
-
 					firstBound = secondBound;
 					secondBound = t;
 				}
@@ -840,7 +808,6 @@ public class AdditivelyWeightedVoronoi {
 				}
 
 				spare.start[0] = 0;
-
 				Buffer tmp = current;
 				current = spare;
 				spare = tmp;
@@ -916,7 +883,6 @@ public class AdditivelyWeightedVoronoi {
 					Constraint q = current.owner[index];
 					double angle = current.start[index];
 					Vertex v = resolveVertex(site, p, q, angle);
-
 					ring[k] = new HalfEdge(site, q.id, v);
 				}
 
@@ -988,7 +954,6 @@ public class AdditivelyWeightedVoronoi {
 
 				u = rx / r;
 				v = ry / r;
-
 				double px = Math.fma(p.a, u, p.b);
 				double py = Math.fma(p.a, v, p.c);
 				double qx = Math.fma(q.a, u, q.b);
@@ -1084,7 +1049,6 @@ public class AdditivelyWeightedVoronoi {
 					}
 
 					int a = Math.min(h.site, h.other);
-
 					h.link = lower[a];
 					lower[a] = h;
 				}
@@ -1104,7 +1068,6 @@ public class AdditivelyWeightedVoronoi {
 
 					h.link = upper[b];
 					upper[b] = h;
-
 					h = next;
 				}
 
@@ -1174,7 +1137,6 @@ public class AdditivelyWeightedVoronoi {
 				 */
 				double s0 = projection(p.x - x[a], p.y - y[a], nx, ny);
 				double s1 = projection(q.x - x[a], q.y - y[a], nx, ny);
-
 				h.order = 0.5 * s0 + 0.5 * s1;
 
 				if (h.site == a) {
@@ -1350,13 +1312,11 @@ public class AdditivelyWeightedVoronoi {
 					 * remain representable.
 					 */
 					boolean forceInterior = cells[h.site].length == 2 || cells[h.other].length == 2;
-
 					line = new Hyperbola(h.site, h.other).flatten(p, q, forceInterior);
 				}
 
 				h.line = line;
 				h.twin.line = line;
-
 				h.twin.reverse = true;
 			}
 		}
@@ -1420,25 +1380,18 @@ public class AdditivelyWeightedVoronoi {
 			Hyperbola(int i, int j) {
 				this.i = i;
 				this.j = j;
-
 				double dx = x[j] - x[i];
 				double dy = y[j] - y[i];
 				double d = FastMath.hypot(dx, dy);
-
 				ex = dx / d;
 				ey = dy / d;
-
 				nx = -ey;
 				ny = ex;
-
 				double dw = weightDifference(w[i], w[j]);
-
 				A = 0.5 * dw;
 				C = 0.5 * d;
-
 				absA = Math.abs(A);
 				sign = Math.copySign(1.0, A);
-
 				double b2;
 
 				if (Math.abs(d - Math.abs(dw)) <= 16 * Math.ulp(Math.max(d, Math.abs(dw)))) {
@@ -1452,7 +1405,6 @@ public class AdditivelyWeightedVoronoi {
 				}
 
 				B = Math.sqrt(b2);
-
 				fx = A > 0 ? x[j] : x[i];
 				fy = A > 0 ? y[j] : y[i];
 
@@ -1777,14 +1729,12 @@ public class AdditivelyWeightedVoronoi {
 		void add(Constraint constraint, double angle) {
 			if (size == owner.length) {
 				int capacity = size << 1;
-
 				owner = Arrays.copyOf(owner, capacity);
 				start = Arrays.copyOf(start, capacity);
 			}
 
 			owner[size] = constraint;
 			start[size] = angle;
-
 			size++;
 		}
 
@@ -1818,7 +1768,6 @@ public class AdditivelyWeightedVoronoi {
 			this.y = y;
 			this.quality = quality;
 			this.mask = mask;
-
 			parent = this;
 		}
 
@@ -1833,7 +1782,6 @@ public class AdditivelyWeightedVoronoi {
 
 			while (current.parent != current) {
 				Vertex next = current.parent;
-
 				current.parent = p;
 				current = next;
 			}
