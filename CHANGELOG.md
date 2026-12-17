@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `noiseFieldDivision()` to `PGS_Tiling`. Divides the plane into organic, marbled regions by recursively splitting it along curves that follow a simplex-noise direction field.
 * `gilbertTessellation()` to `PGS_Tiling`. Generates a Gilbert tessellation (random crack network), with options for crack arm count, growth speed variation and crack curvature.
 * `substrateDivision()` to `PGS_Tiling`. Divides the plane into polygonal faces by growing cracks one at a time, each branching off an existing crack.
+* `kerf()` to `PGS_Contour`. Generates interlocked spiral (meander) cut lines across a polygon mesh, used to make rigid sheet material flexible.
 
 ### Changes
 * Reimplemented `PGS_CirclePacking.frontChainPack()` to pack circles directly within the shape boundary, rather than packing the bounding envelope and filtering.

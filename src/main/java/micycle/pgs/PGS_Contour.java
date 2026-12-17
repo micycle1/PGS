@@ -57,6 +57,7 @@ import micycle.pgs.PGS.LinearRingIterator;
 import micycle.pgs.color.ColorUtils;
 import micycle.pgs.color.Colors;
 import micycle.pgs.commons.MarchingSquares;
+import micycle.pgs.commons.MeanderKerf;
 import micycle.pgs.commons.PEdge;
 import net.jafama.FastMath;
 import processing.core.PConstants;
@@ -1039,6 +1040,57 @@ public final class PGS_Contour {
 	 */
 	public static PShape offsetCurvesOutward(PShape shape, OffsetStyle style, double spacing, final int curves) {
 		return offsetCurves(shape, style, spacing, curves, true);
+	}
+
+	/**
+	 * Generates an interlocked-spiral meander pattern for kerfing or relief cuts.
+	 * <p>
+	 * Kerfing uses cut lines to make rigid sheet material flexible. This method
+	 * implements the generalized 2D meander pattern of Zarrinmehr et al. (2017),
+	 * extending Ivanišević's original square-grid {@code [4,2]} pattern to
+	 * arbitrary polygonal meshes.
+	 * </p>
+	 * <p>
+	 * Each face is subdivided into quadrilaterals by connecting its centroid to
+	 * edge midpoints. Two interlocked, edge-parallel spiral branches are generated
+	 * per quadrilateral: one rooted at the original vertex and one at the face
+	 * centroid. Adjacent arms are separated by {@code spacing}; branches sharing a
+	 * root form spiral trees across the mesh.
+	 * </p>
+	 * <p>
+	 * Convex faces produce the intended result. Concave faces are supported via
+	 * triangulation, but consider preprocessing with
+	 * {@link PGS_Processing#convexPartition(PShape) convexPartition()}.
+	 * </p>
+	 *
+	 * @param mesh    a polygonal PShape or GROUP whose children are mesh faces
+	 * @param spacing perpendicular distance between adjacent cut lines; smaller
+	 *                values produce denser, more flexible patterns
+	 * @return a GROUP PShape of open PATH polylines, one per spiral branch. Each
+	 *         child's {@link PShape#getName() name} is its root type: {@code "0"}
+	 *         for a branch rooted at a face vertex, {@code "1"} for one rooted at
+	 *         a face centroid.
+	 * @since 2.3
+	 */
+	public static PShape kerf(final PShape mesh, final double spacing) {
+		final List<Polygon> faces = new ArrayList<>();
+
+		for (final PShape face : PGS_Conversion.getChildren(mesh)) {
+			final Geometry geometry = PGS_Conversion.fromPShape(face);
+			if (geometry instanceof Polygon polygon) {
+				faces.add(polygon);
+			}
+		}
+
+		final var cuts = MeanderKerf.kerf(faces, spacing);
+
+		final PShape kerfs = PGS_Conversion.toPShape(cuts);
+		final List<PShape> children = PGS_Conversion.getChildren(kerfs);
+		for (int i = 0; i < children.size(); i++) {
+			children.get(i).setName(String.valueOf(cuts.getGeometryN(i).getUserData()));
+		}
+
+		return kerfs;
 	}
 
 	/**
