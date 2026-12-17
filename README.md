@@ -251,11 +251,13 @@ Much of the functionality (but by no means all) is demonstrated below:
     <tr>
     <td align="center" valign="center" colspan="2"><b>Isolines from function</td>
     <td align="center" valign="center"><b>Kerf</td>
+    <td align="center" valign="center"><b>Flow Contours</td>
   </tr>
   <tr>
     <td valign="top"><img src="resources/contour/isolinesFromFunction1.gif"></td>
     <td valign="top"><img src="resources/contour/isolinesFromFunction2.gif"></td>
     <td valign="top"><img src="resources/contour/kerf.png"></td>
+    <td valign="top"><img src="resources/contour/flowContours.png"></td>
   </tr>
 </table>
 

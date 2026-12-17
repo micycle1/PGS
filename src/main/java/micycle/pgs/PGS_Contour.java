@@ -56,6 +56,7 @@ import micycle.medialAxis.MedialAxis.MedialDisk;
 import micycle.pgs.PGS.LinearRingIterator;
 import micycle.pgs.color.ColorUtils;
 import micycle.pgs.color.Colors;
+import micycle.pgs.commons.FlowContours;
 import micycle.pgs.commons.MarchingSquares;
 import micycle.pgs.commons.MeanderKerf;
 import micycle.pgs.commons.PEdge;
@@ -747,6 +748,57 @@ public final class PGS_Contour {
 	}
 
 	/**
+	 * Generates “flow” contours that fill the interior of a shape with bendy,
+	 * nested lines which follow the structural flow of the shape, connecting across
+	 * its narrow parts (rather than being cut off by them).
+	 * <p>
+	 * The contours are level sets of the distance to the shape's (pruned, smoothed)
+	 * medial axis — each line is equivalent to the outline of the union of
+	 * equal-radius discs centred along the skeleton. Since the underlying field is
+	 * a single distance function, contours emanating from different skeleton
+	 * branches merge seamlessly at forks and junctions, and never overlap one
+	 * another.
+	 *
+	 * @param shape     A polygonal shape (can contain holes).
+	 * @param spacing   Distance between adjacent contour lines (i.e. line density).
+	 *                  Should be ≥1.
+	 * @param curviness A normalised value in [0...1] controlling how strongly the
+	 *                  lines bow/bend as they cross the shape.
+	 * @param angle     The orientation of the contour lines relative to the flow
+	 *                  direction, in radians. 0 produces lines running parallel
+	 *                  with the flow (concentric bands around the skeleton);
+	 *                  {@code PI/2} produces lines running across the flow.
+	 * @param flowAngle The direction the flow sweeps from, in radians. The sweep
+	 *                  origin (“bullseye”) is placed on a circle just outside the
+	 *                  shape's envelope at this angle (0 = due east/+x,
+	 *                  {@code PI/2} = due south/+y in Processing's y-down
+	 *                  coordinates), and the wavefront travels over the shape from
+	 *                  there.
+	 * @return A GROUP PShape whose children are the contour lines, clipped to the
+	 *         shape interior.
+	 * @since 2.3
+	 * @see #distanceField(PShape, double)
+	 * @see #offsetCurvesInward(PShape, OffsetStyle, double)
+	 */
+	public static PShape flowContours(PShape shape, double spacing, double curviness, double angle, double flowAngle) {
+		final double s = Math.max(1, spacing);
+		final Geometry g = fromPShape(shape);
+
+		final List<Geometry> contours = FlowContours.flowContours(g, () -> {
+			PShape skeleton = medialAxis(shape, 0, 0, 0);
+			skeleton = PGS_Morphology.simplify(skeleton, s * 0.1);
+			return fromPShape(skeleton);
+		}, s, curviness, angle, flowAngle);
+
+		final PShape out = toPShape(contours);
+
+		PGS_Conversion.disableAllFill(out);
+		PGS_Conversion.setAllStrokeColor(out, Colors.PINK, 3, PConstants.ROUND);
+
+		return out;
+	}
+
+	/**
 	 * Generates vector contour lines representing a "contrast field" of a shape
 	 * with respect to a given reference point.
 	 * <p>
@@ -1068,8 +1120,8 @@ public final class PGS_Contour {
 	 *                values produce denser, more flexible patterns
 	 * @return a GROUP PShape of open PATH polylines, one per spiral branch. Each
 	 *         child's {@link PShape#getName() name} is its root type: {@code "0"}
-	 *         for a branch rooted at a face vertex, {@code "1"} for one rooted at
-	 *         a face centroid.
+	 *         for a branch rooted at a face vertex, {@code "1"} for one rooted at a
+	 *         face centroid.
 	 * @since 2.3
 	 */
 	public static PShape kerf(final PShape mesh, final double spacing) {
@@ -1204,16 +1256,6 @@ public final class PGS_Contour {
 		float edgeDist = (float) geomDist;
 		float pointDist = p.dist(x);
 		return Math.abs(edgeDist - pointDist); // Highlight where distances intersect
-	}
-
-	private static <T> void reverse(T[] a) {
-		// used in straightSkeleton()
-		int l = a.length;
-		for (int j = 0; j < l / 2; j++) {
-			T temp = a[j];
-			a[j] = a[l - j - 1];
-			a[l - j - 1] = temp;
-		}
 	}
 
 	private static LineString contourToLineString(Contour contour) {
