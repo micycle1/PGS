@@ -18,12 +18,10 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryCollection;
-import org.locationtech.jts.geom.LineString;
 import org.locationtech.jts.geom.Polygon;
 import org.locationtech.jts.geom.Polygonal;
 import org.locationtech.jts.geom.TopologyException;
 import org.locationtech.jts.geom.util.GeometryFixer;
-import org.locationtech.jts.operation.overlay.snap.GeometrySnapper;
 import org.locationtech.jts.operation.overlayng.OverlayNG;
 import org.locationtech.jts.operation.relateng.RelateNG;
 import org.tinfour.common.IQuadEdge;
@@ -34,16 +32,14 @@ import org.tinfour.voronoi.BoundedVoronoiDiagram;
 import org.tinfour.voronoi.ThiessenPolygon;
 
 import com.github.micycle1.geoblitz.HilbertParallelPolygonUnion;
+import com.github.micycle1.wevo4j.MwvdEngine;
 import com.github.quickhull3d.PowerDiagram2D;
 import com.github.quickhull3d.PowerDiagram2D.Rect;
 
 import micycle.pgs.color.Colors;
 import micycle.pgs.commons.AdditivelyWeightedVoronoi;
-import micycle.pgs.commons.DiscreteCurveEvolution;
-import micycle.pgs.commons.DiscreteCurveEvolution.DCETerminationCallback;
 import micycle.pgs.commons.FarthestPointVoronoi;
 import micycle.pgs.commons.ManhattanVoronoi;
-import micycle.pgs.commons.MultiplicativelyWeightedVoronoi;
 import micycle.pgs.commons.Nullable;
 import micycle.pgs.commons.PEdge;
 import processing.core.PShape;
@@ -556,43 +552,13 @@ public final class PGS_Voronoi {
 	 * @since 2.0
 	 */
 	public static PShape multiplicativelyWeightedVoronoi(Collection<PVector> weightedSites, double[] bounds) {
-		return multiplicativelyWeightedVoronoi(weightedSites, bounds, false);
-	}
+		var e = new Envelope(bounds[0], bounds[2], bounds[1], bounds[3]);
+		MwvdEngine engine = new MwvdEngine(GEOM_FACTORY, e, 0.15);
+		
+		var sites = weightedSites.stream().map(PGS::coordFromPVector).toList();
+		var regions = engine.computeRegions(sites);
 
-	/**
-	 * Generates a Multiplicatively Weighted Voronoi Diagrams diagram for a set of
-	 * weighted sites.
-	 * <p>
-	 * MWVDs are a generalisation of Voronoi diagrams where each site has a weight
-	 * associated with it. These weights influence the boundaries between cells in
-	 * the diagram. Instead of being equidistant from generator points, the
-	 * boundaries are defined by the <b>ratio</b> of distances to the weighted
-	 * generator points. This results in characteristically curved cell boundaries,
-	 * unlike the straight line boundaries seen in standard Voronoi diagrams.
-	 * 
-	 * @param weightedSites   A list of PVectors, each representing one site:
-	 *                        <code>(.x, .y)</code> represent the coordinate and
-	 *                        <b><code>.z</code> represents weight</b>.
-	 * @param bounds          an array of the form [minX, minY, maxX, maxY]
-	 *                        representing the bounds of the diagram. The boundary
-	 *                        must cover all points.
-	 * @param forceConforming Whether to apply additional processing to ensure the
-	 *                        MWVD creates a conforming mesh. A conforming mesh has
-	 *                        no tiny gaps between adjacent cells.
-	 * @return a GROUP PShape, where each child shape is a Voronoi cell
-	 * @since 2.0
-	 */
-	public static PShape multiplicativelyWeightedVoronoi(Collection<PVector> weightedSites, double[] bounds, boolean forceConforming) {
-		var faces = MultiplicativelyWeightedVoronoi.getMWVFromPVectors(weightedSites.stream().toList(), bounds);
-		Geometry geoms = GEOM_FACTORY.createGeometryCollection(faces.toArray(new Geometry[] {}));
-		if (forceConforming) {
-			geoms = GeometrySnapper.snapToSelf(geoms, 1e-5, true); // slow
-		}
-		var s = PGS_Conversion.toPShape(geoms);
-//		if (forceConforming) {
-//			s = PGS_Meshing.fixBreaks(s, 1e-4); // faster than GeometrySnapper, less robust
-//		}
-		return s;
+		return toPShape(regions);
 	}
 
 	/**
