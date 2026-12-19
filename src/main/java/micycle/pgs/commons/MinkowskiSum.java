@@ -23,7 +23,7 @@
  * limitations under the License.
  *
  */
-package uk.osgb.algorithm.minkowski_sum;
+package micycle.pgs.commons;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,8 +42,6 @@ import org.locationtech.jts.operation.union.CascadedPolygonUnion;
 import org.locationtech.jts.operation.union.UnaryUnionOp;
 
 import com.github.micycle1.geoblitz.HilbertParallelPolygonUnion;
-
-import micycle.pgs.commons.KeilSnoeyinkConvexPartitioner;
 
 /**
  * This is an experimental implementation of Minkowski sum and difference based
@@ -68,7 +66,7 @@ import micycle.pgs.commons.KeilSnoeyinkConvexPartitioner;
  * one a (degenerate) convex piece.
  *
  * @author Sheng Zhou
- * @author Small improvements by Michael Carleton
+ * @author Large changes by Michael Carleton
  */
 public class MinkowskiSum {
 

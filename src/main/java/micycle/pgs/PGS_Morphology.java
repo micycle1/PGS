@@ -47,6 +47,7 @@ import micycle.pgs.commons.FastAtan2;
 import micycle.pgs.commons.GaussianLineSmoothing;
 import micycle.pgs.commons.HausdorffInterpolator;
 import micycle.pgs.commons.LaneRiesenfeldSmoothing;
+import micycle.pgs.commons.MinkowskiSum;
 import micycle.pgs.commons.NewtonThieleRingMorpher;
 import micycle.pgs.commons.SchneiderBezierFitter;
 import micycle.pgs.commons.VoronoiInterpolator;
@@ -55,7 +56,6 @@ import net.jafama.FastMath;
 import processing.core.PConstants;
 import processing.core.PShape;
 import processing.core.PVector;
-import uk.osgb.algorithm.minkowski_sum.MinkowskiSum;
 
 /**
  * Morphological editing operations for {@link PShape} polygons.
