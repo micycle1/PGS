@@ -50,6 +50,7 @@ import micycle.pgs.commons.MaximumInscribedRectangle;
 import micycle.pgs.commons.MaximumInscribedTriangle;
 import micycle.pgs.commons.MinimumBoundingEllipse;
 import micycle.pgs.commons.Nullable;
+import micycle.pgs.commons.PreparedVisibilityPolygon;
 import micycle.pgs.commons.SpiralIterator;
 import micycle.pgs.commons.VisibilityPolygon;
 import processing.core.PConstants;
@@ -263,8 +264,8 @@ public final class PGS_Optimisation {
 			return new PShape(PShape.GEOMETRY);
 		}
 		/*
-		 * The search works on a non-negative integer grid, so move the shape's
-		 * envelope to start one grid cell from the origin and move the result back.
+		 * The search works on a non-negative integer grid, so move the shape's envelope
+		 * to start one grid cell from the origin and move the result back.
 		 */
 		final Envelope env = g.getEnvelopeInternal();
 		final double ox = env.getMinX() - f;
@@ -1231,8 +1232,8 @@ public final class PGS_Optimisation {
 	 * <p>
 	 * Each sign selects the kind of tangency with the corresponding circle:
 	 * <ul>
-	 * <li><code>+1</code>: internal tangency, where the solution encloses the circle
-	 * (centre distance = r<sub>solution</sub> − r<sub>i</sub>);</li>
+	 * <li><code>+1</code>: internal tangency, where the solution encloses the
+	 * circle (centre distance = r<sub>solution</sub> − r<sub>i</sub>);</li>
 	 * <li><code>-1</code>: external tangency, where the circles touch from outside
 	 * (centre distance = r<sub>solution</sub> + r<sub>i</sub>).</li>
 	 * </ul>
@@ -1371,6 +1372,78 @@ public final class PGS_Optimisation {
 		VisibilityPolygon vp = new VisibilityPolygon();
 		vp.addGeometry(fromPShape(obstacles));
 		return toPShape(vp.getIsovist(new CoordinateList(PGS.toCoords(viewPoints)), true));
+	}
+
+	/**
+	 * Computes an interior viewpoint from which approximately the specified
+	 * proportion of a polygon is visible.
+	 * <p>
+	 * A ratio of {@code 0} seeks a minimum-visibility viewpoint; a ratio of
+	 * {@code 1} seeks a maximum-visibility viewpoint. If the requested ratio is
+	 * unattainable, the closest available visibility ratio is returned.
+	 *
+	 * @param shape       polygonal shape
+	 * @param targetRatio desired visible-area ratio in {@code [0, 1]}
+	 * @return a viewpoint approximating the requested visibility ratio
+	 * @since 2.3
+	 */
+	public static PVector visibilityPoint(PShape shape, double targetRatio) {
+		return visibilityPoint(shape, targetRatio, Double.NaN);
+	}
+
+	/**
+	 * Computes an interior viewpoint from which approximately the specified
+	 * proportion of a polygon is visible.
+	 *
+	 * @param shape       polygonal shape
+	 * @param targetRatio desired visible-area ratio in {@code [0, 1]}
+	 * @param tolerance   positive spatial search tolerance; use {@code NaN} for the
+	 *                    default scale-dependent tolerance
+	 * @return a viewpoint approximating the requested visibility ratio
+	 * @since 2.3
+	 * @see #visibilityPoint(PShape, double)
+	 */
+	public static PVector visibilityPoint(PShape shape, double targetRatio, double tolerance) {
+		if (!(targetRatio >= 0 && targetRatio <= 1) || !Double.isFinite(targetRatio)) {
+			throw new IllegalArgumentException("Target ratio must be in [0, 1].");
+		}
+
+		Geometry g = fromPShape(shape);
+
+		if (!(g instanceof Polygonal) || g.isEmpty()) {
+			throw new IllegalArgumentException("Expected a non-empty polygonal shape.");
+		}
+		if (!Double.isNaN(tolerance) && (!(tolerance > 0) || !Double.isFinite(tolerance))) {
+			throw new IllegalArgumentException("Tolerance must be positive and finite.");
+		}
+
+		Coordinate bestPoint = null;
+		double bestError = Double.POSITIVE_INFINITY;
+
+		for (int i = 0; i < g.getNumGeometries(); i++) {
+			Polygon polygon = (Polygon) g.getGeometryN(i);
+
+			if (!(polygon.getArea() > 0)) {
+				continue;
+			}
+			PreparedVisibilityPolygon visibility = new PreparedVisibilityPolygon(polygon);
+
+			Coordinate point = Double.isNaN(tolerance) ? visibility.getVisibilityPoint(targetRatio) : visibility.getVisibilityPoint(targetRatio, tolerance);
+
+			double ratio = visibility.getVisibilityRatio(point);
+			double error = Math.abs(ratio - targetRatio);
+
+			if (error < bestError) {
+				bestError = error;
+				bestPoint = point;
+			}
+		}
+
+		if (bestPoint == null) {
+			throw new IllegalArgumentException("No valid interior viewpoint found.");
+		}
+
+		return new PVector((float) bestPoint.x, (float) bestPoint.y);
 	}
 
 }
