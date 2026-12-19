@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Reimplemented `PGS_CirclePacking.frontChainPack()` to pack circles directly within the shape boundary, rather than packing the bounding envelope and filtering.
 * Reimplemented `PGS_Voronoi.additivelyWeightedVoronoi()`. About 10x faster than before. The `forceConforming` argument has been removed, as it's no longer necessary.
 * Reimplemented `PGS_Morphology.minkSum()` and `minkDifference()`. Both methods are 2–200x faster on concave inputs.
+* Reimplemented `PGS_Optimisation.maximumInscribedRectangle()`. Now 5x+ faster.
 
 ### Fixed
 * `PGS_Morphology.smoothGaussian()` no longer throws a `ClassCastException` on closed lines that are not rings (such as closed contour or merged lines).
