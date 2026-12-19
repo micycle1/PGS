@@ -133,7 +133,7 @@ public class PGS_Hull {
 	 * @param points
 	 * @param concavity a factor value between 0 and 1, specifying how concave the
 	 *                  output is (where 0 is maximal concavity)
-	 * @return
+	 * @return the concave hull shape
 	 * @since 1.1.0
 	 * @see #concaveHullBFS(List, double)
 	 * @see #concaveHullBFS2(List, double)
@@ -161,7 +161,7 @@ public class PGS_Hull {
 	 *                        produces a concave hull of minimum area that is still
 	 *                        connected; 1.0 produces the convex hull.
 	 * 
-	 * @return
+	 * @return the concave hull shape
 	 * @since 1.1.0
 	 * @see #concaveHullDFS(List, double)
 	 * @see #concaveHullBFS2(List, double)
@@ -198,7 +198,7 @@ public class PGS_Hull {
 	 *                  near-optimal shape characterization across a wide range of
 	 *                  point distributions.
 	 *                  </ul>
-	 * @return
+	 * @return the concave hull shape
 	 * @see #concaveHullBFS(List, double)
 	 */
 	public static PShape concaveHullBFS2(List<PVector> points, double threshold) {
@@ -233,7 +233,7 @@ public class PGS_Hull {
 	 * @param convexity how convex the snap hull is, where 0 is the original shape
 	 *                  (no convexity, fully concave) and 1 forms the convex hull of
 	 *                  the shape's vertices
-	 * @return
+	 * @return the snap hull shape
 	 */
 	public static PShape snapHull(PShape shape, double convexity) {
 		convexity = Math.max(Math.min(convexity, 1), 0); // constrain 0...1

@@ -82,7 +82,7 @@ public final class PGS_PointSet {
 	 * @param points            list of points to filter
 	 * @param distanceTolerance a point that is within this distance of a previously
 	 *                          included point is not included in the output
-	 * @return
+	 * @return the points remaining after pruning
 	 */
 	public static List<PVector> prunePointsWithinDistance(List<PVector> points, double distanceTolerance) {
 		final PointMap<Object> tree = PointMap.Factory.createKdTree(IndexConfig.create(2).setDefensiveKeyCopy(false));
@@ -356,7 +356,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
-	 * @return
+	 * @return a list of points randomly distributed within the bounds
 	 * @see #random(double, double, double, double, int, long) seeded random()
 	 */
 	public static List<PVector> random(double xMin, double yMin, double xMax, double yMax, int n) {
@@ -374,7 +374,7 @@ public final class PGS_PointSet {
 	 * @param n    number of points to generate
 	 * @param seed number used to initialize the underlying pseudorandom number
 	 *             generator
-	 * @return
+	 * @return a list of points randomly distributed within the bounds
 	 * @see #random(double, double, double, double, int) non-seeded random()
 	 */
 	public static List<PVector> random(double xMin, double yMin, double xMax, double yMax, int n, long seed) {
@@ -419,7 +419,7 @@ public final class PGS_PointSet {
 	 * @param n       number of points to generate
 	 * @param seed    number used to initialize the underlying pseudorandom number
 	 *                generator
-	 * @return
+	 * @return a list of points with a Gaussian distribution
 	 * @see #gaussian(double, double, double, int) non-seeded gaussian()
 	 */
 	public static List<PVector> gaussian(double centerX, double centerY, double sd, int n, long seed) {
@@ -621,7 +621,7 @@ public final class PGS_PointSet {
 	 * @param xMax    x-coordinate of boundary maximum
 	 * @param yMax    y-coordinate of boundary maximum
 	 * @param minDist minimum euclidean distance between any two points
-	 * @return
+	 * @return a Poisson-disk sampled point set
 	 * @see #poisson(double, double, double, double, double, long) seeded poisson()
 	 */
 	public static List<PVector> poisson(double xMin, double yMin, double xMax, double yMax, double minDist) {
@@ -644,7 +644,7 @@ public final class PGS_PointSet {
 	 * @param minDist minimum euclidean distance between any two points
 	 * @param seed    number used to initialize the underlying pseudorandom number
 	 *                generator
-	 * @return
+	 * @return a Poisson-disk sampled point set
 	 * @see #poisson(double, double, double, double, double) non-seeded poisson()
 	 */
 	public static List<PVector> poisson(double xMin, double yMin, double xMax, double yMax, double minDist, long seed) {
@@ -666,7 +666,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    target size of poisson point set
-	 * @return
+	 * @return a Poisson-disk sampled point set of (approximately) n points
 	 * @see #poissonN(double, double, double, double, int, long)
 	 */
 	public static List<PVector> poissonN(double xMin, double yMin, double xMax, double yMax, int n) {
@@ -689,7 +689,7 @@ public final class PGS_PointSet {
 	 * @param n    target size of poisson point set
 	 * @param seed number used to initialize the underlying pseudorandom number
 	 *             generator
-	 * @return
+	 * @return a Poisson-disk sampled point set of (approximately) n points
 	 */
 	public static List<PVector> poissonN(double xMin, double yMin, double xMax, double yMax, int n, long seed) {
 		final PoissonDistributionJRUS pd = new PoissonDistributionJRUS(seed);
@@ -737,7 +737,7 @@ public final class PGS_PointSet {
 	 * @param n       number of points to generate
 	 * @param radius  radius of circular phyllotaxis extent (max distance of a point
 	 *                from the center position)
-	 * @return
+	 * @return a phyllotaxis (sunflower spiral) point set
 	 */
 	public static List<PVector> phyllotaxis(double centerX, double centerY, int n, double radius) {
 		return phyllotaxis(centerX, centerY, n, radius, 2 * Math.PI - GOLDEN_ANGLE);
@@ -754,7 +754,7 @@ public final class PGS_PointSet {
 	 * @param radius  radius of circular phyllotaxis extent (max distance of a point
 	 *                from the center position)
 	 * @param theta   angle (in radians) to turn after each point placement
-	 * @return
+	 * @return a phyllotaxis (sunflower spiral) point set
 	 */
 	public static List<PVector> phyllotaxis(double centerX, double centerY, int n, double radius, double theta) {
 		final double fillArea = radius * radius * Math.PI; // calculate area to be filled
@@ -799,7 +799,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
-	 * @return
+	 * @return a plastic-sequence low-discrepancy point set
 	 */
 	public static List<PVector> plasticLDS(double xMin, double yMin, double xMax, double yMax, int n) {
 		// https://github.com/Atrix256/SampleZoo/blob/master/src/families/_2d/samples/irrational_numbers/irrational_numbers.cpp
@@ -834,7 +834,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
-	 * @return
+	 * @return a jittered plastic-sequence low-discrepancy point set
 	 * @see #plasticJitteredLDS(double, double, double, double, int, long) seeded
 	 *      irrationalJitteredLDS()
 	 */
@@ -860,7 +860,7 @@ public final class PGS_PointSet {
 	 * @param n    number of points to generate
 	 * @param seed number used to initialize the underlying pseudorandom number
 	 *             generator
-	 * @return
+	 * @return a jittered plastic-sequence low-discrepancy point set
 	 * @see #plasticJitteredLDS(double, double, double, double, int) non-seeded
 	 *      irrationalJitteredLDS()
 	 */
@@ -898,7 +898,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
-	 * @return
+	 * @return a Halton-sequence low-discrepancy point set
 	 */
 	public static List<PVector> haltonLDS(double xMin, double yMin, double xMax, double yMax, int n) {
 		final double w = xMax - xMin;
@@ -931,7 +931,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
-	 * @return
+	 * @return a Hammersley-sequence low-discrepancy point set
 	 */
 	public static List<PVector> hammersleyLDS(double xMin, double yMin, double xMax, double yMax, int n) {
 		final double w = xMax - xMin;
@@ -967,7 +967,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
-	 * @return
+	 * @return an N-rooks low-discrepancy point set
 	 * @see #nRooksLDS(double, double, double, double, int, long)
 	 */
 	public static List<PVector> nRooksLDS(double xMin, double yMin, double xMax, double yMax, int n) {
@@ -991,7 +991,7 @@ public final class PGS_PointSet {
 	 * @param n    number of points to generate
 	 * @param seed number used to initialize the underlying pseudorandom number
 	 *             generator
-	 * @return
+	 * @return an N-rooks low-discrepancy point set
 	 * @see #nRooksLDS(double, double, double, double, int)
 	 */
 	public static List<PVector> nRooksLDS(double xMin, double yMin, double xMax, double yMax, int n, long seed) {
@@ -1032,7 +1032,7 @@ public final class PGS_PointSet {
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
 	 * @since 1.4.0
-	 * @return
+	 * @return a Sobol-sequence low-discrepancy point set
 	 */
 	public static List<PVector> sobolLDS(double xMin, double yMin, double xMax, double yMax, int n) {
 		final double w = xMax - xMin;

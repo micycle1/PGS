@@ -46,7 +46,7 @@ public class ColorUtils {
 	/**
 	 * @param grey  ∈[0, 255]
 	 * @param alpha ∈[0, 255] (where 0 is transparent; 255 is opaque)
-	 * @return
+	 * @return the ARGB color integer
 	 */
 	public static int composeColor(final int grey, final int alpha) {
 		return alpha << 24 | grey << 16 | grey << 8 | grey;
@@ -71,7 +71,7 @@ public class ColorUtils {
 	 * 
 	 * @param color
 	 * @param alpha ∈[0, 255] (where 0 is transparent; 255 is opaque)
-	 * @return
+	 * @return the color with its alpha channel replaced
 	 */
 	public static int setAlpha(int color, int alpha) {
 		return (color & 16777215) | alpha << 24;
@@ -100,7 +100,7 @@ public class ColorUtils {
 	 * Converts hex color strings to Processing integer colors (RRGGBB).
 	 * 
 	 * @param colors list of hex e.g "021d34" or "#FF6F91"
-	 * @return
+	 * @return the colors as ARGB integers (fully opaque)
 	 */
 	public static int[] hexToColor(String[] colors) {
 		int[] out = new int[colors.length];

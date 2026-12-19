@@ -4,6 +4,7 @@ import static micycle.pgs.PGS_Conversion.toPShape;
 import static micycle.pgs.PGS.GEOM_FACTORY;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
@@ -380,7 +381,9 @@ public final class PGS_Tiling {
 		final Polygonizer polygonizer = new Polygonizer();
 		polygonizer.setCheckRingsValid(false);
 		polygonizer.add(UnaryUnionOp.union(polys));
-		return PGS_Conversion.toPShape(polygonizer.getPolygons());
+		@SuppressWarnings("unchecked")
+		Collection<Polygon> faces = polygonizer.getPolygons();
+		return PGS_Conversion.toPShape(faces);
 	}
 
 	/**
