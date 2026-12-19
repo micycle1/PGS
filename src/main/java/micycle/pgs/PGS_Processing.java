@@ -1338,7 +1338,7 @@ public final class PGS_Processing {
 			}
 		}
 
-		final IndexedPointInAreaLocator locator = new IndexedPointInAreaLocator(PGS_Conversion.fromPShape(shape));
+		final var locator = new YStripesPointInAreaLocator(PGS_Conversion.fromPShape(shape));
 		map.getAllTrapezoids().forEach(t -> {
 			if (t.getFace() != null) {
 				/*

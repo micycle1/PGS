@@ -643,7 +643,7 @@ public class MinkowskiSum {
 	 * large parts.
 	 */
 	private static Geometry unionParts(List<Polygon> parts) {
-		if (parts.size() < 64) {
+		if (parts.size() < 32) {
 			return CascadedPolygonUnion.union(parts);
 		}
 		return HilbertParallelPolygonUnion.union(new ArrayList<Geometry>(parts));

@@ -17,13 +17,14 @@ import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Polygon;
 import org.locationtech.jts.geom.Polygonal;
 import org.locationtech.jts.geom.prep.PreparedGeometry;
-import org.locationtech.jts.geom.prep.PreparedPolygon;
 import org.locationtech.jts.geom.util.PolygonExtracter;
-import org.locationtech.jts.index.SpatialIndex;
 import org.locationtech.jts.index.hprtree.HilbertEncoder;
 import org.locationtech.jts.index.strtree.STRtree;
 import org.locationtech.jts.operation.overlayng.OverlayNG;
 import org.locationtech.jts.shape.fractal.HilbertCode;
+
+import com.github.micycle1.geoblitz.FastPreparedPolygon;
+import com.github.micycle1.geoblitz.HPRtreeX;
 
 /**
  * Computes the combined area where two or more input shapes overlap. Optimised
@@ -33,7 +34,7 @@ import org.locationtech.jts.shape.fractal.HilbertCode;
  */
 public class FastOverlapRegions {
 
-	private final SpatialIndex spatialIndex;
+	private final HPRtreeX<IndexedGeom > spatialIndex;
 	private final List<IndexedGeom> indexedGeoms;
 	private final GeometryFactory factory;
 
@@ -44,7 +45,7 @@ public class FastOverlapRegions {
 
 	public FastOverlapRegions(List<Geometry> geometries, GeometryFactory factory) {
 		// build STRtree of valid input geometries
-		spatialIndex = new STRtree();
+		spatialIndex = new HPRtreeX<IndexedGeom>();
 		indexedGeoms = new ArrayList<>(geometries.size());
 		this.factory = factory;
 
@@ -268,14 +269,14 @@ public class FastOverlapRegions {
 
 	private static record IndexedGeom(Geometry geom, int idx, PreparedGeometry preparedGeometry) {
 		private IndexedGeom(Geometry geom, int idx) {
-			this(geom, idx, new PreparedPolygon((Polygonal) geom));
+			this(geom, idx, new FastPreparedPolygon((Polygonal) geom));
 		}
 	}
 
 	private static record IntersectPatch(int idx, // a dense 0..M−1 index
 			Geometry geom, Envelope env, PreparedGeometry preparedGeometry) {
 		public IntersectPatch(int idx, Geometry g) {
-			this(idx, g, g.getEnvelopeInternal(), new PreparedPolygon((Polygonal) g));
+			this(idx, g, g.getEnvelopeInternal(), new FastPreparedPolygon((Polygonal) g));
 		}
 	}
 
