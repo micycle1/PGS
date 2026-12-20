@@ -47,7 +47,9 @@ jobs:
             ${{ runner.os }}-sonar-
             
       - name: Build and verify
-        run: mvn -B -Puber-jar verify -Dmaven.test.failure.ignore=false
+        run: >-
+          mvn -B -Puber-jar verify -Dmaven.test.failure.ignore=false
+          -Dmaven.javadoc.skip=${{ github.event_name != 'push' || github.ref != 'refs/heads/master' }}
             
       - name: Install display dependencies
         run: |

@@ -100,7 +100,7 @@ public class GeometryFrontChainPacker {
 		this.maxDistSq = envWidth * envHeight / 2 + this.radiusMax * this.radiusMax;
 
 		this.interiorLocator = new YStripesPointInAreaLocator(polygon);
-		this.boundaryDistance = new PointDistanceIndex(polygon.getBoundary());
+		this.boundaryDistance = new PointDistanceIndex(polygon);
 
 		this.circles = pack();
 	}
