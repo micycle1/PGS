@@ -45,7 +45,12 @@ report_next() {
   name=${jobs_by_pid[$pid]}
   unset "jobs_by_pid[$pid]"
   completed=$((completed + 1))
-  echo "::group::[$completed/${#sources[@]}] $name $result"
+  local heading="[$completed/${#sources[@]}] $name $result"
+  if [[ $result == FAIL ]]; then
+    printf '::group::\033[1;31m%s\033[0m\n' "$heading"
+  else
+    echo "::group::$heading"
+  fi
   cat "$work/$name.out"
   echo "::endgroup::"
 }

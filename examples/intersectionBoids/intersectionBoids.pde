@@ -2,12 +2,13 @@
 // This sketch computes a triangulation from points of intersection of a segment set, where segments are formed between pairs of boids
 import processing.javafx.*;
 import micycle.pgs.*;
+import micycle.pgs.commons.PEdge;
 import java.util.List;
 
 final int BOIDS = 100;
 
 Flock flock;
-List<PVector> segments;
+List<PEdge> segments;
 
 void setup() {
   size(800, 800, FX2D);
@@ -16,12 +17,15 @@ void setup() {
   strokeWeight(3);
   textAlign(LEFT, TOP);
 
-  segments = new ArrayList<PVector>();
+  segments = new ArrayList<PEdge>();
   flock = new Flock();
   for (int i = 0; i < BOIDS; i++) {
     Boid b = new Boid(random(width), random(height));
     flock.addBoid(b);
-    segments.add(b.position);
+    if (i % 2 == 1) {
+      // The endpoints follow the boids as their positions change.
+      segments.add(new PEdge(flock.boids.get(i - 1).position, b.position));
+    }
   }
 }
 
@@ -30,19 +34,19 @@ void draw() {
 
   flock.run();
 
-  List<PVector> intersections = PGS_Processing.lineSegmentsIntersection(segments); // compute line intersection points
+  List<PVector> intersections = PGS_SegmentSet.intersections(segments);
 
   PShape t = PGS_Triangulation.delaunayTriangulation(new PShape(), intersections, false, 0, false); // triangulate intersection points
   PGS_Conversion.setAllFillColor(t, color(0, 50, 100, 50));
   PGS_Conversion.setAllStrokeColor(t, color(0, 50, 100), 1);
   shape(t);
 
-  for (int i = 0; i < BOIDS; i+=2) {
+  for (PEdge segment : segments) {
     stroke(0, 200, 0, 100);
-    line(segments.get(i).x, segments.get(i).y, segments.get(i+1).x, segments.get(i+1).y);
+    line(segment.a.x, segment.a.y, segment.b.x, segment.b.y);
     stroke(0, 100);
-    point(segments.get(i).x, segments.get(i).y);
-    point(segments.get(i+1).x, segments.get(i+1).y);
+    point(segment.a.x, segment.a.y);
+    point(segment.b.x, segment.b.y);
   }
 
   noStroke();

@@ -82,9 +82,16 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
+          if [[ -z "${SONAR_TOKEN:-}" ]]; then
+            echo "::notice::Skipping SonarQube because SONAR_TOKEN is unavailable"
+            unset GITHUB_TOKEN SONAR_TOKEN
+            exec xvfb-run -a bash .github/test-examples.sh
+          fi
+
+          sonar_log="$RUNNER_TEMP/sonar.log"
           mvn -B -Puber-jar org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
             -Dsonar.projectKey=micycle1_PTS \
-            -Dsonar.java.source=17 &
+            -Dsonar.java.source=17 > "$sonar_log" 2>&1 &
           sonar_pid=$!
           unset GITHUB_TOKEN SONAR_TOKEN
 
@@ -93,10 +100,15 @@ jobs:
             echo "::error::Processing smoke tests failed"
             status=1
           }
-          wait "$sonar_pid" || {
+          sonar_status=0
+          wait "$sonar_pid" || sonar_status=$?
+          echo "::group::SonarQube analysis"
+          cat "$sonar_log"
+          echo "::endgroup::"
+          if (( sonar_status != 0 )); then
             echo "::error::SonarQube analysis failed"
             status=1
-          }
+          fi
           exit "$status"
 
       - name: Upload JAR artifact
