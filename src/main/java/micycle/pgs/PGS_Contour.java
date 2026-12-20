@@ -6,7 +6,9 @@ import static micycle.pgs.PGS_Conversion.toPShape;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -20,6 +22,7 @@ import org.jgrapht.graph.SimpleGraph;
 import org.locationtech.jts.algorithm.Angle;
 import org.locationtech.jts.dissolve.LineDissolver;
 import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.CoordinateArrays;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.LineString;
@@ -49,7 +52,6 @@ import com.github.micycle1.geoblitz.SegmentVoronoiIndex;
 import com.github.micycle1.geoblitz.YStripesPointInAreaLocator;
 import com.github.micycle1.grassfire4j.Grassfire;
 import com.github.micycle1.grassfire4j.model.Model.Skeleton;
-import com.google.common.collect.Lists;
 
 import micycle.medialAxis.MedialAxis;
 import micycle.medialAxis.MedialAxis.MedialDisk;
@@ -969,63 +971,99 @@ public final class PGS_Contour {
 	 * @since 1.4.0
 	 */
 	public static PShape centerLine(PShape shape, double straightnessWeighting, double smoothing) {
-		/*
-		 * For general polygons, the medial root always trifurcates into 3 distinct
-		 * paths/sub-trees. I assume the longest center line passes through the root, so
-		 * we know that one vertex (origin) of the longest line belongs to the one of
-		 * the paths and the other vertex (terminus) belongs to one of the two other
-		 * paths. So we look at the euclidean distance between pairs of leaf vertices,
-		 * where each leaf in the pair belongs to a distinct path, and select the pair
-		 * that maximises this distance to be the longest center line. One additional
-		 * factor is we multiply the euclidean distance by the angle the line makes with
-		 * the root node in order to promote paths that are straighter, even if they are
-		 * somewhat shorter.
-		 */
-		MedialAxis m = new MedialAxis(fromPShape(shape));
-
-		List<micycle.medialAxis.MedialAxis.Edge> longestPath = new ArrayList<>();
-		List<MedialDisk> subTree1 = m.getDescendants(m.getRoot().children.get(0)).stream().filter(d -> d.degree == 0).collect(Collectors.toList());
-		List<MedialDisk> subTree2 = m.getDescendants(m.getRoot().children.get(1)).stream().filter(d -> d.degree == 0).collect(Collectors.toList());
-		if (m.getRoot().children.size() == 2) {
-			// special case of elliptical (etc.) shapes
-			longestPath = new ArrayList<>(m.getEdges());
-		} else {
-			List<MedialDisk> subTree3 = m.getDescendants(m.getRoot().children.get(2)).stream().filter(d -> d.degree == 0).collect(Collectors.toList());
-
-			MedialDisk longestPathD1 = null;
-			MedialDisk longestPathD2 = null;
-
-			final List<List<MedialDisk>> diskPairs = new ArrayList<>();
-			diskPairs.addAll(Lists.cartesianProduct(subTree1, subTree2));
-			diskPairs.addAll(Lists.cartesianProduct(subTree1, subTree3));
-			diskPairs.addAll(Lists.cartesianProduct(subTree2, subTree3));
-
-			double maxWeight = Double.NEGATIVE_INFINITY;
-			for (List<MedialDisk> diskPair : diskPairs) {
-				final MedialDisk d1 = diskPair.get(0);
-				final MedialDisk d2 = diskPair.get(1);
-				double angle = Angle.angleBetween(d1.position, m.getRoot().position, d2.position);
-				// could also use euclid distanc between d1 and d2
-				angle = FastMath.pow(1 + angle, straightnessWeighting);
-				double pathweight = (d1.distance + d2.distance) * Math.max((angle - 1), 1);
-				if (pathweight > maxWeight) {
-					maxWeight = pathweight;
-					longestPathD1 = d1;
-					longestPathD2 = d2;
-				}
-			}
-
-			longestPath.addAll(m.getEdgesToRoot(longestPathD1));
-			longestPath.addAll(m.getEdgesToRoot(longestPathD2));
+		if (!Double.isFinite(straightnessWeighting) || straightnessWeighting < 0 || straightnessWeighting > 1) {
+			throw new IllegalArgumentException("straightnessWeighting must be in [0, 1]");
 		}
 
-		List<LineString> strings = longestPath.stream().map(e -> e.lineString).collect(Collectors.toList());
-		MultiLineString stringsGeometry = GEOM_FACTORY.createMultiLineString(GeometryFactory.toLineStringArray(strings));
-		PShape longestPathShape = toPShape(LineDissolver.dissolve(stringsGeometry));
-		longestPathShape = PGS_Morphology.simplify(longestPathShape, 1);
-		longestPathShape = PGS_Morphology.smoothGaussian(longestPathShape, smoothing);
+		MedialAxis m = new MedialAxis(fromPShape(shape));
+		MedialDisk root = m.getRoot();
 
-		return longestPathShape;
+		/*
+		 * Collect leaf disks for each independent root subtree. Supports an arbitrary
+		 * number of root children.
+		 */
+		List<List<MedialDisk>> subTrees = new ArrayList<>();
+
+		for (MedialDisk child : root.children) {
+			List<MedialDisk> leaves;
+			if (child.degree == 0) {
+				leaves = List.of(child);
+			} else {
+				leaves = m.getDescendants(child).stream().filter(d -> d.degree == 0).toList();
+			}
+			if (!leaves.isEmpty()) {
+				subTrees.add(leaves);
+			}
+		}
+
+		if (subTrees.size() < 2) {
+			throw new IllegalArgumentException("Medial axis has insufficient independent branches");
+		}
+
+		MedialDisk bestD1 = null;
+		MedialDisk bestD2 = null;
+
+		double bestScore = Double.NEGATIVE_INFINITY;
+
+		/*
+		 * Compare leaf pairs from distinct subtrees without constructing or storing
+		 * Cartesian products.
+		 */
+		for (int i = 0; i < subTrees.size(); i++) {
+			List<MedialDisk> treeA = subTrees.get(i);
+			for (int j = i + 1; j < subTrees.size(); j++) {
+				List<MedialDisk> treeB = subTrees.get(j);
+				for (MedialDisk d1 : treeA) {
+					for (MedialDisk d2 : treeB) {
+						double length = d1.distance + d2.distance;
+
+						if (length <= 0) {
+							continue;
+						}
+
+						/*
+						 * The score can never exceed length. Avoid further calculations for candidates
+						 * which cannot beat the current best.
+						 */
+						if (length <= bestScore) {
+							continue;
+						}
+
+						double score = length;
+
+						if (straightnessWeighting > 0) {
+							double chord = d1.position.distance(d2.position);
+							double straightness = Math.min(1.0, chord / length);
+							score *= FastMath.pow(straightness, 2.0 * straightnessWeighting);
+						}
+						if (score > bestScore) {
+							bestScore = score;
+							bestD1 = d1;
+							bestD2 = d2;
+						}
+					}
+				}
+			}
+		}
+
+		if (bestD1 == null) {
+			throw new IllegalStateException("No valid medial-axis path found");
+		}
+
+		List<micycle.medialAxis.MedialAxis.Edge> longestPath = new ArrayList<>();
+
+		longestPath.addAll(m.getEdgesToRoot(bestD1));
+		longestPath.addAll(m.getEdgesToRoot(bestD2));
+
+		List<LineString> strings = longestPath.stream().map(e -> e.lineString).toList();
+
+		MultiLineString stringsGeometry = GEOM_FACTORY.createMultiLineString(GeometryFactory.toLineStringArray(strings));
+
+		PShape centerLine = toPShape(LineDissolver.dissolve(stringsGeometry));
+
+		centerLine = PGS_Morphology.simplify(centerLine, 1);
+
+		return PGS_Morphology.smoothGaussian(centerLine, smoothing);
 	}
 
 	/**
