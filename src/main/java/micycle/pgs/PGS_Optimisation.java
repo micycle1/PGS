@@ -46,6 +46,7 @@ import micycle.pgs.commons.FastAtan2;
 import micycle.pgs.commons.FastConvexMaximumInscribedCircle;
 import micycle.pgs.commons.LargestEmptyCircles;
 import micycle.pgs.commons.MaximumInscribedAARectangle;
+import micycle.pgs.commons.MaximumInscribedEllipse;
 import micycle.pgs.commons.MaximumInscribedRectangle;
 import micycle.pgs.commons.MaximumInscribedTriangle;
 import micycle.pgs.commons.MinimumBoundingEllipse;
@@ -234,6 +235,28 @@ public final class PGS_Optimisation {
 		Polygon polygon = (Polygon) fromPShape(shape);
 		var mit = new MaximumInscribedTriangle(polygon);
 		return toPShape(mit.computeMIT());
+	}
+
+	/**
+	 * Finds the largest area ellipse (of arbitrary orientation and aspect ratio)
+	 * contained within a polygon.
+	 * <p>
+	 * Works on convex and concave polygons, including those with holes. The search
+	 * is globally convergent: the result's equivalent radius lies within
+	 * <code>tolerance</code> of the optimum.
+	 *
+	 * @param shape     a polygonal shape
+	 * @param tolerance absolute tolerance on the ellipse's equivalent radius, in
+	 *                  shape units. Smaller values are more accurate but slower; a
+	 *                  value of 0.5-1 is usually suitable
+	 * @return an elliptical shape
+	 * @since 2.3
+	 * @see #maximumInscribedCircle(PShape, double)
+	 */
+	public static PShape maximumInscribedEllipse(PShape shape, double tolerance) {
+		Polygon polygon = (Polygon) fromPShape(shape);
+		var result = MaximumInscribedEllipse.solve(polygon, tolerance);
+		return toPShape(result.toPolygon(PGS.GEOM_FACTORY, 0.5));
 	}
 
 	/**

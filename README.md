@@ -622,36 +622,37 @@ Much of the functionality (but by no means all) is demonstrated below:
 <table>
   <tr>
     <td align="center" valign="center"><b>Maximum Inscribed Circle</td>
-    <td align="center" valign="center"><b>Minimum Bounding Rectangle</td>
+    <td align="center" valign="center"><b>Minimum Bounding Circle</td>
     <td align="center" valign="center"><b>Maximum Inscribed Rectangle</td>
-    <td align="center" valign="center"><b>Maximum Perimeter Square</td>
+    <td align="center" valign="center"><b>Minimum Bounding Rectangle</td>
   </tr>
   <tr>
     <td valign="top"><img src="resources/optimisation/inscribedCircle.gif"></td>
-    <td valign="top"><img src="resources/optimisation/minimumBoundingRectangle.png"></td>
-    <td valign="top"><img src="resources/optimisation/mir.png"></td>
-    <td valign="top" ><img src="resources/optimisation/mis.png"></td>
-  </tr>
-
-  <tr>
-    <td align="center" valign="center"><b>Maximum Inscribed Triangle</td>
-    <td align="center" valign="center"><b>Minimum Bounding Circle</td>
-    <td align="center" valign="center" colspan="2"><b>Minimum Bounding Ellipse</td>
-  </tr>
-  <tr>
-    <td valign="top"><img src="resources/optimisation/mit.png"></td>
     <td valign="top"><img src="resources/optimisation/minimumBoundingCircle.png"></td>
-    <td valign="top"><img src="resources/optimisation/mbe1.png"></td>
-    <td valign="top" ><img src="resources/optimisation/mbe2.png"></td>
+    <td valign="top"><img src="resources/optimisation/mir.png"></td>
+    <td valign="top"><img src="resources/optimisation/minimumBoundingRectangle.png"></td>
   </tr>
 
   <tr>
+    <td align="center" valign="center"><b>Maximum Inscribed Ellipse</td>
+    <td align="center" valign="center"><b>Minimum Bounding Ellipse</td>
+    <td align="center" valign="center"><b>Maximum Inscribed Triangle</td>
     <td align="center" valign="center"><b>Minimum Bounding Triangle</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="resources/optimisation/MIE.png"></td>
+    <td valign="top"><img src="resources/optimisation/mbe1.png"></td>
+    <td valign="top"><img src="resources/optimisation/mit.png"></td>
+    <td valign="top"><img src="resources/optimisation/mbt.png"></td>
+  </tr>
+
+  <tr>
+    <td align="center" valign="center"><b>Maximum Perimeter Square</td>
     <td align="center" valign="center"><b>Minimum-width Annulus</td>
     <td align="center" valign="center" colspan="2"><b>Problem of Apollonius</td>
   </tr>
   <tr>
-    <td valign="top" width="25%"><img src="resources/optimisation/mbt.png"></td>
+    <td valign="top" width="25%"><img src="resources/optimisation/mis.png"></td>
     <td valign="top" width="25%"><img src="resources/optimisation/minWidthAnnulus.png"></td>
     <td valign="top"><img src="resources/optimisation/apollonius1.gif"></td>
     <td valign="top"><img src="resources/optimisation/apollonius2.gif"></td>
