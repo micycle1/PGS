@@ -4,94 +4,13 @@ A collection of example Processing sketches using *Processing Geometry Suite*. T
 
 All examples are dynamic and/or interactive. Shown below are merely screenshots.
 
-## blobbies
-
-<img src="../resources/examples/blobbies.png" alt="" width="500"/>
-
-## blowUp
-
-<img src="../resources/examples/blowUp.png" alt="" width="500"/>
-
-## contourMap
-
-<img src="../resources/examples/contourMap.png" alt="" width="500"/>
-
-## drawOffsetCurves
-
-<img src="../resources/examples/drawOffsetCurves.png" alt="" width="500"/>
-
-## dysonHatching
-
-<img src="../resources/examples/dysonHatching.png" alt="" width="500"/>
-
-## interlock
-
-<img src="../resources/examples/interlock.png" alt="" width="500"/>
-
-## intersectionBoids
-
-<img src="../resources/examples/intersectionBoids.png" alt="" width="500"/>
-
-## leafColoring
-
-<img src="../resources/examples/leafColoring.png" alt="" width="500"/>
-
-## letterParticles
-
-<img src="../resources/examples/letterParticles.png" alt="" width="500"/>
-
-## moireVoronoi
-
-<img src="../resources/examples/moireVoronoi.png" alt="" width="500"/>
-
-## minkShearLetters
-
-<img src="../resources/examples/minkShearLetters.png" alt="" width="500"/>
-
-## mosaic
-
-<img src="../resources/examples/mosaic.png" alt="" width="500"/>
-
-## partitionSmooth
-
-<img src="../resources/examples/partitionSmooth.png" alt="" width="500"/>
-
-## ripplingTriangles
-
-<img src="../resources/examples/ripplingTriangles.png" alt="" width="500"/>
-
-## organicSponge
-
-<img src="../resources/examples/organicSponge.png" alt="" width="500"/>
-
-## slice
-
-<img src="../resources/examples/slice.png" alt="" width="500"/>
-
-## spiralOfSpirals
-
-<img src="../resources/examples/spiralOfSpirals.png" alt="" width="500"/>
-
-## spiralOutline
-
-<img src="../resources/examples/spiralOutline.png" alt="" width="500"/>
-
-## textOffsetCurves
-
-<img src="../resources/examples/textOffsetCurves.png" alt="" width="500"/>
-
-## tilePulse
-
-<img src="../resources/examples/tilePulse.png" alt="" width="500"/>
-
-## triangulate
-
-<img src="../resources/examples/triangulate.png" alt="" width="500"/>
-
-## voronoiCutout
-
-<img src="../resources/examples/voronoiCutout.png" alt="" width="500"/>
-
-## warpedQuilt
-
-<img src="../resources/examples/warpedQuilt.png" alt="" width="500"/>
+| | | |
+| --- | --- | --- |
+| **blobbies**<br><img src="../resources/examples/blobbies.png" alt="blobbies" width="500"/> | **blowUp**<br><img src="../resources/examples/blowUp.png" alt="blowUp" width="500"/> | **contourMap**<br><img src="../resources/examples/contourMap.png" alt="contourMap" width="500"/> |
+| **drawOffsetCurves**<br><img src="../resources/examples/drawOffsetCurves.png" alt="drawOffsetCurves" width="500"/> | **dysonHatching**<br><img src="../resources/examples/dysonHatching.png" alt="dysonHatching" width="500"/> | **interlock**<br><img src="../resources/examples/interlock.png" alt="interlock" width="500"/> |
+| **intersectionBoids**<br><img src="../resources/examples/intersectionBoids.png" alt="intersectionBoids" width="500"/> | **leafColoring**<br><img src="../resources/examples/leafColoring.png" alt="leafColoring" width="500"/> | **letterParticles**<br><img src="../resources/examples/letterParticles.png" alt="letterParticles" width="500"/> |
+| **moireVoronoi**<br><img src="../resources/examples/moireVoronoi.png" alt="moireVoronoi" width="500"/> | **minkShearLetters**<br><img src="../resources/examples/minkShearLetters.png" alt="minkShearLetters" width="500"/> | **mosaic**<br><img src="../resources/examples/mosaic.png" alt="mosaic" width="500"/> |
+| **partitionSmooth**<br><img src="../resources/examples/partitionSmooth.png" alt="partitionSmooth" width="500"/> | **ripplingTriangles**<br><img src="../resources/examples/ripplingTriangles.png" alt="ripplingTriangles" width="500"/> | **organicSponge**<br><img src="../resources/examples/organicSponge.png" alt="organicSponge" width="500"/> |
+| **slice**<br><img src="../resources/examples/slice.png" alt="slice" width="500"/> | **spiralOfSpirals**<br><img src="../resources/examples/spiralOfSpirals.png" alt="spiralOfSpirals" width="500"/> | **spiralOutline**<br><img src="../resources/examples/spiralOutline.png" alt="spiralOutline" width="500"/> |
+| **textOffsetCurves**<br><img src="../resources/examples/textOffsetCurves.png" alt="textOffsetCurves" width="500"/> | **tilePulse**<br><img src="../resources/examples/tilePulse.png" alt="tilePulse" width="500"/> | **triangulate**<br><img src="../resources/examples/triangulate.png" alt="triangulate" width="500"/> |
+| **voronoiCutout**<br><img src="../resources/examples/voronoiCutout.png" alt="voronoiCutout" width="500"/> | **warpedQuilt**<br><img src="../resources/examples/warpedQuilt.png" alt="warpedQuilt" width="500"/> |  |

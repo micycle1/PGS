@@ -46,21 +46,15 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-sonar-
             
-      - name: Build and analyze
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: |
-          mvn -B -Puber-jar verify \
-            org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
-            -Dsonar.projectKey=micycle1_PTS \
-            -Dsonar.java.source=17 \
-            -Dmaven.test.failure.ignore=false
+      - name: Build and verify
+        run: mvn -B -Puber-jar verify -Dmaven.test.failure.ignore=false
             
       - name: Install display dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth libgtk-3-0t64
+          if ! dpkg -s xvfb xauth libgtk-3-0t64 >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgtk-3-0t64
+          fi
           echo "$RUNNER_TEMP/processing" >> "$GITHUB_PATH"
 
       - name: Cache Processing and FX2D
@@ -82,8 +76,28 @@ jobs:
           curl -fsSL --retry 3 https://github.com/processing/processing4-javafx/releases/download/rev1280/processing4-javafx.zip -o "$RUNNER_TEMP/fx.zip"
           unzip -q "$RUNNER_TEMP/fx.zip" -d "$HOME/sketchbook/libraries"
 
-      - name: Smoke-test Processing examples
-        run: xvfb-run -a bash .github/test-examples.sh
+      - name: Run SonarQube and Processing smoke tests in parallel
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          mvn -B -Puber-jar org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+            -Dsonar.projectKey=micycle1_PTS \
+            -Dsonar.java.source=17 &
+          sonar_pid=$!
+          unset GITHUB_TOKEN SONAR_TOKEN
+
+          status=0
+          xvfb-run -a bash .github/test-examples.sh || {
+            echo "::error::Processing smoke tests failed"
+            status=1
+          }
+          wait "$sonar_pid" || {
+            echo "::error::SonarQube analysis failed"
+            status=1
+          }
+          exit "$status"
 
       - name: Upload JAR artifact
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master'
