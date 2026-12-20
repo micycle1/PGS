@@ -323,6 +323,7 @@ public class MaximumInscribedRectangle {
 	 */
 	private static final class BestCandidate {
 
+		private final Workspace workspace = new Workspace();
 		private double[] position;
 		private double scale;
 		private double area;
@@ -364,8 +365,6 @@ public class MaximumInscribedRectangle {
 		private final double polygonArea;
 		private final double maxLogAspect;
 
-		private final ThreadLocal<Workspace> workspaces = ThreadLocal.withInitial(Workspace::new);
-
 		RectangleFitness(Polygon polygon, double maxLogAspect) {
 			this.maxLogAspect = maxLogAspect;
 
@@ -386,11 +385,24 @@ public class MaximumInscribedRectangle {
 		}
 
 		@Override
+		public double evaluate(Particle particle) {
+			// Each particle is evaluated once per generation, so its workspace is exclusive.
+			final RectangleCandidate candidate = (RectangleCandidate) particle;
+			final double fitness = evaluate(candidate.getPosition(), null, candidate.workspace);
+			candidate.setFitness(fitness, isMaximize());
+			return fitness;
+		}
+
+		@Override
 		public double evaluate(double[] p) {
-			return evaluate(p, null);
+			return evaluate(p, null, new Workspace());
 		}
 
 		double evaluate(double[] p, BestCandidate best) {
+			return evaluate(p, best, best.workspace);
+		}
+
+		private double evaluate(double[] p, BestCandidate best, Workspace ws) {
 			final double x = p[0];
 			final double y = p[1];
 			final double logAspect = p[2];
@@ -400,8 +412,6 @@ public class MaximumInscribedRectangle {
 			if (!(x > minX && x < maxX && y > minY && y < maxY && Math.abs(logAspect) <= maxLogAspect && Double.isFinite(angle))) {
 				return 0;
 			}
-
-			final Workspace ws = workspaces.get();
 
 			ws.centre.x = x;
 			ws.centre.y = y;
@@ -453,7 +463,7 @@ public class MaximumInscribedRectangle {
 		 * evaluation.
 		 */
 		Polygon createRectangle(double[] p, double scale) {
-			final Workspace ws = workspaces.get();
+			final Workspace ws = new Workspace();
 
 			ws.prepare(p[0], p[1], p[2], p[3]);
 
@@ -881,6 +891,8 @@ public class MaximumInscribedRectangle {
 	 * Four-dimensional particle.
 	 */
 	private static final class RectangleCandidate extends Particle {
+
+		private final Workspace workspace = new Workspace();
 
 		RectangleCandidate() {
 			super(DIMENSIONS);
