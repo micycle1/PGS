@@ -911,31 +911,33 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td align="center" valign="center"><b>Sobol LDS</td>
     <td align="center" valign="center"><b>N-Rooks LDS</td>
     <td align="center" valign="center"><b>Thomas Clusters</td>
-    <td align="center" valign="center"><b>Hilbert Sort</td>
+    <td align="center" valign="center"><b>Spectral Noise</td>
   </tr>
   <tr>
     <td valign="top" width="25%"><img src="resources/point_set/sobolLDS.gif"></td>
     <td valign="top" width="25%"><img src="resources/point_set/nRooksLDS.png"></td>
     <td valign="top" width="25%"><img src="resources/point_set/thomas.gif"></td>
-    <td valign="top" width="25%"><img src="resources/point_set/hilbertSort.gif"></td>
+    <td valign="top" width="25%"><img src="resources/point_set/spectral.png" alt="Evenly spaced blue noise points"></td>
   </tr>
   <tr>
+    <td align="center" valign="center"><b>Hilbert Sort</td>
     <td align="center" valign="center"><b>EMST</td>
     <td align="center" valign="center"><b>Shortest Tour (TSP)</td>
     <td align="center" valign="center"><b>Cluster</td>
-    <td align="center" valign="center"><b>Weighted Median</td>
   </tr>
   <tr>
+    <td valign="top" width="25%"><img src="resources/point_set/hilbertSort.gif"></td>
     <td valign="top" width="25%"><img src="resources/point_set/emst.png"></td>
     <td valign="top" width="25%"><img src="resources/point_set/tsp.png"></td>
     <td valign="top" width="25%"><img src="resources/point_set/cluster.png"></td>
-    <td valign="top" width="25%"><img src="resources/point_set/weightedMedian.png"></td>
   </tr>
   <tr>
+    <td align="center" valign="center"><b>Weighted Median</td>
     <td align="center" valign="center"><b>Distance Prune</td>
     <td align="center" valign="center"><b>k Centers</td>
   </tr>
   <tr>
+    <td valign="top" width="25%"><img src="resources/point_set/weightedMedian.png"></td>
     <td valign="top" width="25%"><img src="resources/point_set/removeWithinDistance.gif"></td>
     <td valign="top" width="25%"><img src="resources/point_set/kCenters.gif"></td>
   </tr>

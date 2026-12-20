@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `maximumInscribedEllipse()` to `PGS_Optimisation`. Finds the largest area ellipse, of any orientation and aspect ratio, contained within a polygon.
 * `visibilityPoint()` to `PGS_Optimisation`. Finds an interior viewpoint from which approximately a given proportion of a shape is visible.
 * `flowContours()` to `PGS_Contour`. Fills a shape with bendy, nested contour lines that follow its structural flow (medial axis), with control over line spacing, curviness, line orientation and flow direction.
+* `spectralNoise()` to `PGS_PointSet`. Generates a tileable pattern of exactly `n` points having blue, pink or red noise characteristics.
 
 ### Changes
 * Reimplemented `PGS_CirclePacking.frontChainPack()` to pack circles directly within the shape boundary, rather than packing the bounding envelope and filtering.

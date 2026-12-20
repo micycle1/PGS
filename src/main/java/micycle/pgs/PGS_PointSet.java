@@ -34,6 +34,7 @@ import micycle.pgs.commons.GonHeuristic;
 import micycle.pgs.commons.GreedyTSP;
 import micycle.pgs.commons.PEdge;
 import micycle.pgs.commons.PoissonDistributionJRUS;
+import micycle.pgs.commons.SpectralNoise;
 import micycle.pgs.commons.ThomasPointProcess;
 import processing.core.PShape;
 import processing.core.PVector;
@@ -694,6 +695,108 @@ public final class PGS_PointSet {
 	public static List<PVector> poissonN(double xMin, double yMin, double xMax, double yMax, int n, long seed) {
 		final PoissonDistributionJRUS pd = new PoissonDistributionJRUS(seed);
 		return pd.generate(xMin, yMin, xMax, yMax, n);
+	}
+
+	/**
+	 * Controls how evenly the points spread out or how tightly they cluster.
+	 *
+	 * @since 2.3
+	 */
+	public enum SpectralNoiseType {
+		/** Even spacing without a regular grid. */
+		BLUE,
+		/** Loose clusters with space between neighbouring points. */
+		PINK,
+		/** Tight clusters separated by larger gaps. */
+		RED
+	}
+
+	/**
+	 * Generates exactly {@code n} points in a tileable blue, pink or red noise
+	 * pattern.
+	 *
+	 * @param xMin x-coordinate of boundary minimum
+	 * @param yMin y-coordinate of boundary minimum
+	 * @param xMax x-coordinate of boundary maximum
+	 * @param yMax y-coordinate of boundary maximum
+	 * @param n    number of points to generate
+	 * @param type target distribution
+	 * @return n points after 100 simulation steps
+	 * @see #spectralNoise(double, double, double, double, int, SpectralNoiseType, long)
+	 * @since 2.3
+	 */
+	public static List<PVector> spectralNoise(double xMin, double yMin, double xMax, double yMax, int n, SpectralNoiseType type) {
+		return spectralNoise(xMin, yMin, xMax, yMax, n, type, System.nanoTime());
+	}
+
+	/**
+	 * Generates exactly {@code n} points in a rectangle that tiles seamlessly.
+	 * Nearby points repel each other, giving blue noise its even spacing.
+	 * In pink and red noise, points also move towards cluster centres. Pink
+	 * noise forms loose groups and red noise forms tighter groups with larger gaps.
+	 * <p>
+	 * Use {@link #poisson(double, double, double, double, double, long) poisson()}
+	 * if you need a guaranteed minimum distance between points.
+	 * <p>
+	 * Based on Venu and Padrón-Griffe,
+	 * <a href="https://doi.org/10.2312/sr.20261006">A Dynamical System for
+	 * Spectral Noise Synthesis</a> (2026).
+	 *
+	 * @param xMin x-coordinate of boundary minimum
+	 * @param yMin y-coordinate of boundary minimum
+	 * @param xMax x-coordinate of boundary maximum
+	 * @param yMax y-coordinate of boundary maximum
+	 * @param n    number of points to generate
+	 * @param type target distribution
+	 * @param seed random seed
+	 * @return n points after 100 simulation steps
+	 * @see #spectralNoise(double, double, double, double, int, double, long)
+	 * @since 2.3
+	 */
+	public static List<PVector> spectralNoise(double xMin, double yMin, double xMax, double yMax, int n, SpectralNoiseType type, long seed) {
+		return SpectralNoise.simulate(random(xMin, yMin, xMax, yMax, n, seed), xMin, yMin, xMax, yMax, type, 100, seed);
+	}
+
+	/**
+	 * Generates {@code n} points with a continuous blend from blue (0) through
+	 * pink (0.5) to red (1) noise.
+	 *
+	 * @param xMin  x-coordinate of boundary minimum
+	 * @param yMin  y-coordinate of boundary minimum
+	 * @param xMax  x-coordinate of boundary maximum
+	 * @param yMax  y-coordinate of boundary maximum
+	 * @param n     number of points to generate
+	 * @param blend position on the blue-pink-red scale in [0, 1]
+	 * @return n points after 100 simulation steps
+	 * @see #spectralNoise(double, double, double, double, int, double, long)
+	 * @since 2.3
+	 */
+	public static List<PVector> spectralNoise(double xMin, double yMin, double xMax, double yMax, int n, double blend) {
+		return spectralNoise(xMin, yMin, xMax, yMax, n, blend, System.nanoTime());
+	}
+
+	/**
+	 * Generates {@code n} points in a tileable pattern. Increase {@code blend}
+	 * from 0 to 0.5 to group evenly spaced points into loose clusters, then
+	 * towards 1 to tighten the clusters and widen the gaps between them.
+	 * With the same seed, 0, 0.5 and 1 reproduce the blue, pink and red
+	 * {@link SpectralNoiseType} presets exactly.
+	 * <p>
+	 * Small changes in {@code blend} can move individual points abruptly.
+	 *
+	 * @param xMin  x-coordinate of boundary minimum
+	 * @param yMin  y-coordinate of boundary minimum
+	 * @param xMax  x-coordinate of boundary maximum
+	 * @param yMax  y-coordinate of boundary maximum
+	 * @param n     number of points to generate
+	 * @param blend position on the blue-pink-red scale in [0, 1]
+	 * @param seed  random seed
+	 * @return n points after 100 simulation steps
+	 * @see #spectralNoise(double, double, double, double, int, SpectralNoiseType, long)
+	 * @since 2.3
+	 */
+	public static List<PVector> spectralNoise(double xMin, double yMin, double xMax, double yMax, int n, double blend, long seed) {
+		return SpectralNoise.simulate(random(xMin, yMin, xMax, yMax, n, seed), xMin, yMin, xMax, yMax, blend, 100, seed);
 	}
 
 	/**
