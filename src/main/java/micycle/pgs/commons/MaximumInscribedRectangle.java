@@ -825,7 +825,6 @@ public class MaximumInscribedRectangle {
 		 */
 		private static double distanceSquared(Node node, double x, double y) {
 			final double dx = Math.max(0, Math.max(node.minX - x, x - node.maxX));
-
 			final double dy = Math.max(0, Math.max(node.minY - y, y - node.maxY));
 
 			return dx * dx + dy * dy;
