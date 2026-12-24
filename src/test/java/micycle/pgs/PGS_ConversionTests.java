@@ -20,6 +20,7 @@ import org.locationtech.jts.geom.PrecisionModel;
 import micycle.pgs.PGS_Conversion.PShapeData;
 import micycle.pgs.color.ColorUtils;
 import processing.core.PConstants;
+import processing.core.PGraphics;
 import processing.core.PShape;
 import processing.core.PVector;
 
@@ -734,6 +735,55 @@ class PGS_ConversionTests {
 
 	private static boolean pointsAreEqual(Coordinate c, PVector p) {
 		return (c.x == p.x && c.y == p.y);
+	}
+
+	@Test
+	void testArcPrimitive() {
+		// angles are absolute, measured from +x towards +y
+		Geometry g = fromPShape(arc(0, 0, 200, 200, 0, PConstants.HALF_PI));
+		assertTrue(g.isValid());
+		assertEquals(Math.PI * 100 * 100 / 4, g.getArea(), 20);
+		assertEnvelope(g, 0, 0, 100, 100);
+
+		g = fromPShape(arc(50, 20, 200, 200, PConstants.HALF_PI, PConstants.PI)); // start != 0
+		assertEquals(Math.PI * 100 * 100 / 4, g.getArea(), 20);
+		assertEnvelope(g, -50, 20, 50, 120);
+
+		g = fromPShape(arc(0, 0, 200, 100, -PConstants.HALF_PI, 0)); // negative start, elliptical
+		assertEquals(Math.PI * 100 * 50 / 4, g.getArea(), 20);
+		assertEnvelope(g, 0, -50, 100, 0);
+	}
+
+	@Test
+	void testArcPrimitiveExtents() {
+		for (float stop : new float[] { PConstants.TWO_PI, 3 * PConstants.TWO_PI }) { // full ellipse
+			Geometry g = fromPShape(arc(0, 0, 200, 200, 0, stop));
+			assertTrue(g.isValid());
+			assertEquals(Math.PI * 100 * 100, g.getArea(), 100);
+		}
+		// Processing draws nothing when stop <= start
+		assertTrue(fromPShape(arc(0, 0, 200, 200, 1, 1)).isEmpty());
+		assertTrue(fromPShape(arc(0, 0, 200, 200, 2, 1)).isEmpty());
+	}
+
+	@Test
+	void testArcPrimitiveModes() {
+		final double pie = Math.PI * 100 * 100 / 4;
+		final double segment = pie - 100 * 100 / 2;
+		assertEquals(pie, fromPShape(arc(0, 0, 200, 200, 0, PConstants.HALF_PI, PConstants.PIE)).getArea(), 20);
+		assertEquals(segment, fromPShape(arc(0, 0, 200, 200, 0, PConstants.HALF_PI, PConstants.CHORD)).getArea(), 20);
+		assertEquals(segment, fromPShape(arc(0, 0, 200, 200, 0, PConstants.HALF_PI, PConstants.OPEN)).getArea(), 20);
+	}
+
+	private static PShape arc(float... params) {
+		return new PShape(new PGraphics(), PConstants.ARC, params);
+	}
+
+	private static void assertEnvelope(Geometry g, double minX, double minY, double maxX, double maxY) {
+		assertEquals(minX, g.getEnvelopeInternal().getMinX(), 0.1);
+		assertEquals(minY, g.getEnvelopeInternal().getMinY(), 0.1);
+		assertEquals(maxX, g.getEnvelopeInternal().getMaxX(), 0.1);
+		assertEquals(maxY, g.getEnvelopeInternal().getMaxY(), 0.1);
 	}
 
 }

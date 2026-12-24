@@ -893,8 +893,23 @@ public final class PGS_Conversion {
 				shapeFactory.setHeight(shape.getParam(3));
 				// circumference (if it was full circle)
 				final double circumference = Math.PI * Math.max(shape.getParam(2), shape.getParam(3));
-				shapeFactory.setNumPoints((int) Math.ceil(circumference / BEZIER_SAMPLE_DISTANCE));
-				return shapeFactory.createArcPolygon(-Math.PI / 2 + shape.getParam(4), shape.getParam(5));
+				shapeFactory.setNumPoints(Math.max(4, (int) Math.ceil(circumference / BEZIER_SAMPLE_DISTANCE)));
+				// params are absolute start and stop angles, whereas JTS wants the extent
+				final double start = shape.getParam(4);
+				final double extent = shape.getParam(5) - start;
+				if (!(extent > 0) || Double.isInfinite(extent)) {
+					return GEOM_FACTORY.createPolygon(); // Processing draws nothing
+				}
+				if (extent >= PConstants.TWO_PI) {
+					return shapeFactory.createEllipse();
+				}
+				final int mode = shape.getParams().length > 6 ? (int) shape.getParam(6) : PConstants.PIE;
+				if (mode == PConstants.OPEN || mode == PConstants.CHORD) { // filled region is a circular segment
+					final CoordinateList arc = new CoordinateList(shapeFactory.createArc(start, extent).getCoordinates());
+					arc.closeRing();
+					return GEOM_FACTORY.createPolygon(arc.toCoordinateArray());
+				}
+				return shapeFactory.createArcPolygon(start, extent);
 			case PConstants.POINT :
 				return GEOM_FACTORY.createPoint(new Coordinate(shape.getParam(0), shape.getParam(1)));
 			case PConstants.LINE :
