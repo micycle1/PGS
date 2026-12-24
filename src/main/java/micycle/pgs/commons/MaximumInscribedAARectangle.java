@@ -70,8 +70,8 @@ public class MaximumInscribedAARectangle {
 		// Find first top and bottom edges of the convex hull. The top edge forms
 		// a 0-90 deg angle from minx. The bottom edge forms a 90-180 degree angle
 		// from minx
-		Edge topEdge = findEdge(xmin, true, edgeList);
-		Edge bottomEdge = findEdge(xmin, false, edgeList);
+		Edge topEdge = findEdge(xmin, true, false, edgeList);
+		Edge bottomEdge = findEdge(xmin, false, true, edgeList);
 
 		// Precompute a list of x-intercepts for every possible y coordinate value
 		ArrayList<Point> xIntercepts = new ArrayList<>();
@@ -117,11 +117,12 @@ public class MaximumInscribedAARectangle {
 			}
 
 			if (x == topEdge.xmax) {
-				topEdge = findEdge(x, true, edgeList);
+				topEdge = findEdge(x, true, false, edgeList);
 			}
 
 			if (x == bottomEdge.xmax) {
-				bottomEdge = findEdge(x, false, edgeList);
+				// skip vertical edges, otherwise a vertical left edge is never advanced past
+				bottomEdge = findEdge(x, false, false, edgeList);
 			}
 		}
 
@@ -198,24 +199,28 @@ public class MaximumInscribedAARectangle {
 		return x;
 	}
 
-	private Edge findEdge(int x, boolean isTop, ArrayList<Edge> edgeList) {
-		ArrayList<Edge> edges = new ArrayList<>();
+	/**
+	 * Finds the top or bottom edge that begins at (and extends rightwards from) x.
+	 * 
+	 * @param allowVertical whether to return a vertical edge at x (in preference to
+	 *                      any other), if there is one. Vertical edges are always
+	 *                      considered bottom edges.
+	 * @return null if there is no such edge
+	 */
+	private Edge findEdge(int x, boolean isTop, boolean allowVertical, ArrayList<Edge> edgeList) {
+		Edge edge = null;
+		Edge vertical = null;
 		for (Edge e : edgeList) {
-			if (e.xmin == x) {
-				if (e.isTop && isTop || !e.isTop && !isTop) {
-					edges.add(e);
-				}
+			if (e.xmin != x || e.isTop != isTop) {
+				continue;
+			}
+			if (e.xmax > e.xmin) {
+				edge = e;
+			} else if (vertical == null || e.ymax > vertical.ymax) {
+				vertical = e;
 			}
 		}
-		if (edges.size() == 1) {
-			return edges.get(0);
-		}
-		for (Edge e : edges) {
-			if (e.xmax == e.xmin) {
-				return e;
-			}
-		}
-		return edges.get(edges.size() - 1);
+		return allowVertical && vertical != null ? vertical : edge;
 	}
 
 	private class Edge {

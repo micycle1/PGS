@@ -27,6 +27,31 @@ class PGS_OptimisationTests {
 		assertTrue(circle.contains(PGS_Conversion.fromPShape(negative)));
 		assertTrue(PGS_ShapePredicates.area(negative) > 0);
 	}
+
+	@Test
+	void testMaximumInscribedAARectangleVerticalLeftEdge() {
+		// vertical left edge followed by slanted edges
+		PShape octagon = PGS_Conversion.fromPVector(new PVector(0, 80), new PVector(0, 120), new PVector(80, 200), new PVector(120, 200),
+				new PVector(200, 120), new PVector(200, 80), new PVector(120, 0), new PVector(80, 0), new PVector(0, 80));
+		assertAARectangle(octagon, 120 * 120); // at least the square at (40, 40)
+
+		PShape slanted = PGS_Conversion.fromPVector(new PVector(0, 0), new PVector(0, 100), new PVector(200, 400), new PVector(400, 400),
+				new PVector(400, 0), new PVector(0, 0));
+		assertAARectangle(slanted, 200 * 400);
+
+		for (int r : new int[] { 50, 100, 200 }) {
+			assertAARectangle(PGS_Construction.createCircle(0, 0, r), 2 * r * r);
+		}
+	}
+
+	private static void assertAARectangle(PShape shape, double optimalArea) {
+		PShape rectangle = PGS_Optimisation.maximumInscribedAARectangle(shape, false);
+		assertTrue(PGS_ShapePredicates.area(rectangle) >= optimalArea * 0.9, PGS_ShapePredicates.area(rectangle) + " vs " + optimalArea);
+		// inside to within one (2px) grid cell
+		Geometry buffered = PGS_Conversion.fromPShape(PGS_Morphology.buffer(shape, 3));
+		assertTrue(buffered.contains(PGS_Conversion.fromPShape(rectangle)));
+	}
+
 	@Test
 	void testCentroidSortFacesKeepsAllFaces() {
 		// two halves of a square share a bounding box centre
