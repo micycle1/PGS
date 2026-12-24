@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `PGS_Processing.pointsOnExterior()` and `generateRandomGridPoints()` now return points having `z=0` (previously `NaN`, which broke `PVector.dist()` and `equals()`).
 * `PGS_Conversion.fromPShape()` now converts `ARC` primitives to the correct region, and respects their arc mode (`PIE`, `CHORD`, `OPEN`).
 * `PGS_Conversion.copy()` now works on primitive shapes, and on `POINTS`, `LINES` and other non-polygon shapes. It also now keeps affine transformations and the structure of nested groups.
+* `PGS_Conversion.roundVertexCoords()`, and `PGS_Morphology.fieldWarp()` with `densify=false`, no longer discard a shape's affine transformations.
 * `PGS_Optimisation.centroidSortFaces()` and `hilbertSortFaces()` no longer drop faces that share the same center.
 * `PGS_CirclePacking.repulsionPack()` no longer returns an empty packing when the minimum and maximum radii are equal.
 * `PGS_Optimisation.maximumInscribedAARectangle()` no longer returns an undersized rectangle for shapes with a vertical left edge (including most circles).

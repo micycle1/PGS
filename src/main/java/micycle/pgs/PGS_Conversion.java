@@ -77,6 +77,7 @@ import micycle.pgs.commons.PEdge;
 import net.jafama.FastMath;
 import processing.core.PConstants;
 import processing.core.PMatrix;
+import processing.core.PMatrix2D;
 import processing.core.PShape;
 import processing.core.PVector;
 
@@ -2032,8 +2033,9 @@ public final class PGS_Conversion {
 	 * @since 2.1
 	 */
 	public static PShape roundVertexCoords(PShape shape, int n) {
-		return PGS_Processing.transform(shape, s -> {
-			var c = copy(s);
+		final PShape copy = copy(shape);
+		bakeTransform(copy); // round the coordinates as they appear, not those before transformation
+		return PGS_Processing.transform(copy, c -> {
 			for (int i = 0; i < c.getVertexCount(); i++) {
 				final PVector v = c.getVertex(i);
 				c.setVertex(i, round(v.x, n), round(v.y, n));
@@ -2123,6 +2125,43 @@ public final class PGS_Conversion {
 	private static void copyMatrix(PShape from, PShape to) throws IllegalAccessException {
 		final PMatrix matrix = (PMatrix) MATRIX_FIELD.get(from);
 		MATRIX_FIELD.set(to, matrix == null ? null : matrix.get());
+	}
+
+	/**
+	 * Applies the 2D affine transformations of a shape (and those of its
+	 * descendants) to its vertices directly, in-place, and then clears them. The
+	 * shape's appearance is unchanged.
+	 * <p>
+	 * PRIMITIVE shapes have no vertices, so these keep a transformation (combined
+	 * with that of their parents).
+	 */
+	static void bakeTransform(PShape shape) {
+		try {
+			bakeTransform(shape, new PMatrix2D());
+		} catch (IllegalAccessException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	private static void bakeTransform(PShape shape, PMatrix2D parent) throws IllegalAccessException {
+		final PMatrix2D matrix = new PMatrix2D(parent);
+		if (MATRIX_FIELD.get(shape) instanceof PMatrix2D m) {
+			matrix.apply(m);
+			MATRIX_FIELD.set(shape, null);
+		}
+
+		if (shape.getFamily() == GROUP) {
+			for (int i = 0; i < shape.getChildCount(); i++) {
+				bakeTransform(shape.getChild(i), matrix);
+			}
+		} else if (shape.getFamily() == PShape.PRIMITIVE) {
+			MATRIX_FIELD.set(shape, matrix);
+		} else {
+			for (int i = 0; i < shape.getVertexCount(); i++) {
+				final PVector v = shape.getVertex(i);
+				shape.setVertex(i, matrix.multX(v.x, v.y), matrix.multY(v.x, v.y));
+			}
+		}
 	}
 
 	/**

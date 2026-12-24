@@ -865,4 +865,15 @@ class PGS_ConversionTests {
 		assertTrue(fromPShape(inner).equalsExact(fromPShape(copy.getChild(0))));
 	}
 
+	@Test
+	void testRoundVertexCoordsOfTransformedShape() {
+		PShape rect = PGS_Construction.createRect(0, 0, 10, 20, 0);
+		rect.translate(100.26f, 50.74f);
+		assertEnvelope(fromPShape(PGS_Conversion.roundVertexCoords(rect)), 100, 51, 110, 71);
+
+		PShape group = PGS_Conversion.flatten(PGS_Construction.createRect(0, 0, 10, 20, 0), PGS_Construction.createRect(10, 0, 10, 20, 0));
+		group.translate(100.26f, 50.74f);
+		assertEnvelope(fromPShape(PGS_Conversion.roundVertexCoords(group)), 100, 51, 120, 71);
+	}
+
 }

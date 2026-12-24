@@ -19,7 +19,9 @@ import org.locationtech.jts.geom.Polygon;
 
 import micycle.pgs.commons.DiscreteCurveEvolution.DCETerminationCallback;
 import processing.core.PConstants;
+import processing.core.PGraphics;
 import processing.core.PShape;
+import processing.core.PVector;
 
 class PGS_MorphologyTests {
 
@@ -260,4 +262,54 @@ class PGS_MorphologyTests {
 		assertTrue(PGS_Conversion.fromPShape(chained) instanceof Polygon);
 		assertTrue(PGS_ShapePredicates.area(chained) > 0);
 	}
+
+	@Test
+	void testFieldWarpKeepsTransform() {
+		for (boolean densify : new boolean[] { true, false }) {
+			PShape square = PGS_Construction.createRect(0, 0, 100, 100, 0);
+			square.translate(1000, 500);
+			assertWarpedNear(square, densify);
+
+			PShape group = PGS_Conversion.flatten(PGS_Construction.createRect(0, 0, 50, 100, 0), PGS_Construction.createRect(50, 0, 50, 100, 0));
+			group.translate(1000, 500);
+			assertWarpedNear(group, densify);
+
+			PShape points = PGS_Conversion.toPointsPShape(new PVector(0, 0), new PVector(100, 0), new PVector(100, 100), new PVector(0, 100));
+			points.translate(1000, 500);
+			assertWarpedNear(points, densify);
+		}
+	}
+
+	@Test
+	void testFieldWarpTransformedMatchesUntransformed() {
+		// a transformed shape should warp like the same shape having those coordinates
+		PShape a = PGS_Construction.createRect(0, 0, 100, 100, 0);
+		a.translate(1000, 500);
+		PShape b = PGS_Construction.createRect(1000, 500, 100, 100, 0);
+		for (boolean densify : new boolean[] { true, false }) {
+			Geometry warpedA = PGS_Conversion.fromPShape(PGS_Morphology.fieldWarp(a, 20, 0.5, 0, densify, 1));
+			Geometry warpedB = PGS_Conversion.fromPShape(PGS_Morphology.fieldWarp(b, 20, 0.5, 0, densify, 1));
+			assertTrue(warpedA.equalsExact(warpedB, 1e-2), "densify=" + densify);
+		}
+	}
+
+	@Test
+	void testFieldWarpPrimitive() {
+		PShape rect = new PShape(new PGraphics(), PConstants.RECT, 0, 0, 100, 100);
+		rect.translate(1000, 500);
+		assertWarpedNear(rect, false);
+		Geometry warped = PGS_Conversion.fromPShape(PGS_Morphology.fieldWarp(rect, 10, 0.5, 0, false, 1));
+		assertFalse(PGS_Conversion.fromPShape(rect).equalsExact(warped, 0.1));
+	}
+
+	private static void assertWarpedNear(PShape shape, boolean densify) {
+		Geometry original = PGS_Conversion.fromPShape(shape);
+		Geometry warped = PGS_Conversion.fromPShape(PGS_Morphology.fieldWarp(shape, 10, 0.5, 0, densify, 1));
+		assertFalse(warped.isEmpty());
+		assertTrue(original.getEnvelopeInternal().distance(warped.getEnvelopeInternal()) == 0, "densify=" + densify + " " + warped.getEnvelopeInternal());
+		// at most magnitude=10 along each axis
+		assertEquals(original.getEnvelopeInternal().getMinX(), warped.getEnvelopeInternal().getMinX(), 10.1);
+		assertEquals(original.getEnvelopeInternal().getMaxY(), warped.getEnvelopeInternal().getMaxY(), 10.1);
+	}
+
 }

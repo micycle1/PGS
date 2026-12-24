@@ -973,18 +973,17 @@ public final class PGS_Morphology {
 			d.setDistanceTolerance(PGS_Conversion.BEZIER_SAMPLE_DISTANCE);
 			d.setValidate(false);
 			copy = toPShape(d.getResultGeometry());
+		} else if (shape.getFamily() == PShape.PRIMITIVE) {
+			copy = toPShape(fromPShape(shape)); // primitives have no vertices to warp
 		} else {
 			copy = PGS_Conversion.copy(shape);
+			PGS_Conversion.bakeTransform(copy); // warp the coordinates as they appear
 		}
 
 		final UniformNoise noise = new UniformNoise((int) (noiseSeed % Integer.MAX_VALUE));
 
-		if (copy.getChildCount() == 0) {
-			// setVertex() will act on group shapes, so treat a single shape as group of 1
-			copy.addChild(copy);
-		}
-
-		for (PShape child : copy.getChildren()) {
+		final List<PShape> children = PGS_Conversion.getChildren(copy);
+		for (PShape child : children) {
 			int vCount = child.getVertexCount();
 			if (vCount == 0) {
 				continue;
@@ -1017,13 +1016,15 @@ public final class PGS_Morphology {
 		if (pointsShape) {
 			return copy;
 		} else {
-			if (copy.getChildCount() == 1) {
+			if (children.size() == 1) {
 				// Fix self-intersections or invalid geometries caused by warping
-				return toPShape(GeometryFixer.fix(fromPShape(copy.getChild(0))));
+				return toPShape(GeometryFixer.fix(fromPShape(children.get(0))));
 			} else {
 				// Return group as-is (fixing individual children would be safer but requires a
 				// loop)
-				return copy;
+				final PShape out = PGS_Conversion.fromChildren(children);
+				out.setName(copy.getName());
+				return out;
 			}
 		}
 	}
