@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `PGS_PointSet.weightedMedian()` and `PGS_ShapePredicates.median()` now return the geometric median. Previously they returned the mean.
 * `PGS_Processing.pointsOnExterior()` and `generateRandomGridPoints()` now return points having `z=0` (previously `NaN`, which broke `PVector.dist()` and `equals()`).
 * `PGS_Conversion.fromPShape()` now converts `ARC` primitives to the correct region, and respects their arc mode (`PIE`, `CHORD`, `OPEN`).
+* `PGS_Conversion.copy()` now works on primitive shapes, and on `POINTS`, `LINES` and other non-polygon shapes. It also now keeps affine transformations and the structure of nested groups.
 
 ## **2.2** *(2026-04-06)*
 

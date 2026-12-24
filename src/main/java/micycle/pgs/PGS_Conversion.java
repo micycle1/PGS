@@ -2044,7 +2044,9 @@ public final class PGS_Conversion {
 
 	/**
 	 * Produces a deep copy / clone of the input shape. Handles GROUP, PRIMITIVE,
-	 * GEOMETRY and PATH PShapes. Clones both geometry and styling.
+	 * GEOMETRY and PATH PShapes. Clones geometry, styling and any affine
+	 * transformations (such as from <code>translate()</code>). The structure of
+	 * nested GROUP shapes is preserved.
 	 *
 	 * @param shape the PShape to copy
 	 * @return a deep copy of the given shape
@@ -2065,21 +2067,24 @@ public final class PGS_Conversion {
 			switch (shape.getFamily()) {
 				case GROUP :
 					copy.setFamily(GROUP);
-					getChildren(shape).forEach(child -> copy.addChild(copy(child)));
+					for (int i = 0; i < shape.getChildCount(); i++) {
+						copy.addChild(copy(shape.getChild(i)));
+					}
+					copyMatrix(shape, copy);
 					return copy;
 				case PShape.PRIMITIVE :
 					copy.setFamily(PShape.PRIMITIVE);
+					// copyPrimitive() doesn't copy params
+					method = PShape.class.getDeclaredMethod("setParams", float[].class);
+					method.setAccessible(true);
+					method.invoke(copy, (Object) shape.getParams());
 					method = PShape.class.getDeclaredMethod("copyPrimitive", PShape.class, PShape.class);
 					break;
 
 				case PShape.GEOMETRY :
-					if (kind == PConstants.POLYGON) {
-						copy.setFamily(PShape.PATH);
-						method = PShape.class.getDeclaredMethod("copyPath", PShape.class, PShape.class);
-					} else {
-						copy.setFamily(PShape.GEOMETRY);
-						method = PShape.class.getDeclaredMethod("copyGeometry", PShape.class, PShape.class);
-					}
+					copy.setFamily(kind == PConstants.POLYGON ? PShape.PATH : PShape.GEOMETRY);
+					// NOTE copyGeometry() throws on shapes made without a renderer (as PGS does)
+					method = PShape.class.getDeclaredMethod("copyPath", PShape.class, PShape.class);
 					break;
 
 				case PShape.PATH :
@@ -2095,6 +2100,8 @@ public final class PGS_Conversion {
 			method.setAccessible(true);
 			method.invoke(null, shape, copy);
 
+			copyMatrix(shape, copy);
+
 			// reassert kind after internal copy methods
 			copy.setKind(kind);
 
@@ -2105,6 +2112,17 @@ public final class PGS_Conversion {
 		}
 
 		return style.applyTo(copy);
+	}
+
+	/**
+	 * Sets the affine matrix of a shape to a copy of another's.
+	 * <p>
+	 * Used in place of Processing's own method, which copies a 2D matrix as a 3D
+	 * one (which {@link #fromPShape(PShape) fromPShape()} ignores).
+	 */
+	private static void copyMatrix(PShape from, PShape to) throws IllegalAccessException {
+		final PMatrix matrix = (PMatrix) MATRIX_FIELD.get(from);
+		MATRIX_FIELD.set(to, matrix == null ? null : matrix.get());
 	}
 
 	/**
