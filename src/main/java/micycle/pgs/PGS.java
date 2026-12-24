@@ -166,8 +166,14 @@ final class PGS {
 		return coords.toCoordinateArray();
 	}
 
+	/**
+	 * Converts a coordinate to a PVector. Coordinates without a z value (NaN in
+	 * JTS) are given z=0, since NaN would break <code>PVector.dist()</code> and
+	 * <code>equals()</code>.
+	 */
 	static final PVector toPVector(Coordinate c) {
-		return new PVector((float) c.x, (float) c.y, (float) c.z);
+		final double z = c.getZ();
+		return new PVector((float) c.x, (float) c.y, Double.isNaN(z) ? 0 : (float) z);
 	}
 
 	/**

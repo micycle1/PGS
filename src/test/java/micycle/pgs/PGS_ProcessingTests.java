@@ -224,4 +224,19 @@ class PGS_ProcessingTests {
 		assertTrue(false, "Expected point (" + x + ", " + y + ") not found in " + pts);
 	}
 
+	@Test
+	void pointsHaveZeroZ() {
+		var square = PGS_Construction.createRect(0, 0, 100, 100, 0);
+		List<List<PVector>> pointLists = List.of(PGS_Processing.pointsOnExterior(square, 4, 0), PGS_Processing.pointsOnExterior(square, 25.0, 0),
+				PGS_Processing.generateRandomGridPoints(square, 16, false, 0.8));
+		for (List<PVector> points : pointLists) {
+			assertTrue(points.size() > 1);
+			for (PVector p : points) {
+				assertEquals(0, p.z);
+				assertEquals(p, p.copy()); // is false if z is NaN
+			}
+			assertTrue(Float.isFinite(points.get(0).dist(points.get(1))));
+		}
+	}
+
 }
