@@ -284,7 +284,7 @@ public final class PGS_ShapePredicates {
 	public static PVector median(PShape shape) {
 		List<PVector> points = PGS_Conversion.toPVector(shape);
 		CoordinateXYZM[] wp = points.stream().map(p -> new CoordinateXYZM(p.x, p.y, 0, 1)).toArray(CoordinateXYZM[]::new);
-		Coordinate median = GeometricMedian.median(wp, 1e-3, 50);
+		Coordinate median = GeometricMedian.median(wp, 1e-9, 1000);
 		return new PVector((float) median.x, (float) median.y);
 	}
 

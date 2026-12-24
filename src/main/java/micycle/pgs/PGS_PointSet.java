@@ -346,7 +346,7 @@ public final class PGS_PointSet {
 	public static PVector weightedMedian(Collection<PVector> points) {
 		boolean allZero = points.stream().allMatch(p -> p.z == 0);
 		CoordinateXYZM[] wp = points.stream().map(p -> new CoordinateXYZM(p.x, p.y, 0, allZero ? 1 : p.z)).toArray(CoordinateXYZM[]::new);
-		Coordinate median = GeometricMedian.median(wp, 1e-3, 50);
+		Coordinate median = GeometricMedian.median(wp, 1e-9, 1000);
 		return new PVector((float) median.x, (float) median.y);
 	}
 
