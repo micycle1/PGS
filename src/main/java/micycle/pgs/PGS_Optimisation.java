@@ -673,7 +673,8 @@ public final class PGS_Optimisation {
 	 * @param tolerance A double representing the tolerance for the circle
 	 *                  computation.
 	 * @return A PShape representing the largest empty circle that does not
-	 *         intersect the obstacles and lies within the specified boundary.
+	 *         intersect the obstacles and whose center lies within their convex
+	 *         hull.
 	 */
 	public static PShape largestEmptyCircle(PShape obstacles, double tolerance) {
 		return largestEmptyCircle(obstacles, null, tolerance);
@@ -681,12 +682,16 @@ public final class PGS_Optimisation {
 
 	/**
 	 * Computes the largest empty circle that does not intersect any obstacles and
-	 * lies within the specified boundary (up to a specified tolerance).
+	 * whose center lies within the specified boundary (up to a specified
+	 * tolerance).
 	 * <p>
 	 * Valid obstacles are point, line or polygonal shapes.
 	 * <p>
 	 * The circle center is the point in the interior of the boundary which has the
-	 * farthest distance from the obstacles (up to the tolerance).
+	 * farthest distance from the obstacles (up to the tolerance). Only the center
+	 * is constrained, so the circle itself may extend beyond the boundary. In
+	 * contrast, {@link #largestEmptyCircles(PShape, PShape, int, double)
+	 * largestEmptyCircles()} keeps circles entirely within the boundary.
 	 * 
 	 * @param obstacles A PShape representing the obstacles.
 	 * @param boundary  A PShape representing the polygonal boundary, or null if
@@ -694,7 +699,8 @@ public final class PGS_Optimisation {
 	 * @param tolerance A double representing the tolerance for the circle
 	 *                  computation.
 	 * @return A PShape representing the largest empty circle that does not
-	 *         intersect the obstacles and lies within the specified boundary.
+	 *         intersect the obstacles and whose center lies within the specified
+	 *         boundary.
 	 */
 	public static PShape largestEmptyCircle(PShape obstacles, @Nullable PShape boundary, double tolerance) {
 		LargestEmptyCircle lec = new LargestEmptyCircle(fromPShape(obstacles), boundary == null ? null : fromPShape(boundary), Math.max(0.01, tolerance));
@@ -740,12 +746,13 @@ public final class PGS_Optimisation {
 	}
 
 	/**
-	 * Covers a polygon with n circles such that no circle’s center lies outside the
-	 * polygon. Circles will generally cover most of the shape and have some mutual
-	 * overlap.
+	 * Covers a polygon with up to n circles. Circles will generally cover most of
+	 * the shape and have some mutual overlap. Circle centers usually lie inside the
+	 * polygon, but this is not guaranteed for concave shapes or those with holes.
 	 * 
 	 * @param shape shape to cover
-	 * @param n     number of circles to generate
+	 * @param n     maximum number of circles to generate. Fewer (or none) may be
+	 *              returned, particularly for small shapes.
 	 * @return A list of PVectors, each representing one circle: (.x, .y) represent
 	 *         the center point and .z represents radius.
 	 * @see #circleCoverage(PShape, int, long)
@@ -756,12 +763,13 @@ public final class PGS_Optimisation {
 	}
 
 	/**
-	 * Covers a polygon with n circles such that no circle’s center lies outside the
-	 * polygon. Circles will generally cover most of the shape and have some mutual
-	 * overlap.
+	 * Covers a polygon with up to n circles. Circles will generally cover most of
+	 * the shape and have some mutual overlap. Circle centers usually lie inside the
+	 * polygon, but this is not guaranteed for concave shapes or those with holes.
 	 * 
 	 * @param shape shape to cover
-	 * @param n     number of circles to generate
+	 * @param n     maximum number of circles to generate. Fewer (or none) may be
+	 *              returned, particularly for small shapes.
 	 * @param seed  random seed
 	 * @return A list of PVectors, each representing one circle: (.x, .y) represent
 	 *         the center point and .z represents radius.
@@ -1127,16 +1135,16 @@ public final class PGS_Optimisation {
 	/**
 	 * Reorders the faces of a mesh into an anti-clockwise “spiral” (breadth-first
 	 * rings) starting from a given face, then returns a new, flattened PShape
-	 * containing exactly those faces in spiral order.
+	 * containing those faces in spiral order.
 	 * 
 	 * @param mesh      mesh-like GROUP PShape
 	 * @param startFace One of the child‐faces of {@code mesh}. This face will
 	 *                  appear first in the returned ordering; subsequent faces
 	 *                  follow in concentric breadth‐first “rings” around it, sorted
 	 *                  anti-clockwise.
-	 * @return A new, flattened PShape whose set of faces equals the children of
-	 *         {@code mesh}, but ordered in a spiral starting at
-	 *         {@code startingFace}.
+	 * @return A new, flattened PShape containing the children of {@code mesh},
+	 *         ordered in a spiral starting at {@code startFace}. Faces that are not
+	 *         connected to {@code startFace} are omitted.
 	 * @since 2.1
 	 */
 	public static PShape spiralSortFaces(PShape mesh, PShape startFace) {
@@ -1193,18 +1201,19 @@ public final class PGS_Optimisation {
 	 *               <ul>
 	 *               <li>offset = 0.0: face whose centroid points directly to the
 	 *               right (positive X direction) comes first</li>
-	 *               <li>offset = 0.25: ordering is rotated 90° counterclockwise;
-	 *               face pointing “up” (positive Y) comes first</li>
+	 *               <li>offset = 0.25: ordering is rotated 90° clockwise; face
+	 *               pointing “down” on screen (positive Y) comes first</li>
 	 *               <li>offset = 0.5: ordering is rotated 180°; face pointing to
 	 *               the left (-X) comes first</li>
-	 *               <li>offset = 0.75: ordering is rotated 270°; face pointing
-	 *               “down” (-Y) comes first</li>
+	 *               <li>offset = 0.75: ordering is rotated 270°; face pointing “up”
+	 *               on screen (-Y) comes first</li>
 	 *               </ul>
 	 *               Intermediate values smoothly rotate the sequence; outside [0,1)
 	 *               values wrap around. In other words, this lets you “spin” the
 	 *               order of faces by a fraction of a circle.
 	 * @return a new PShape, with faces flattened into one shape, ordered so that
-	 *         face[0] begins at offset·360° from the right and continues clockwise
+	 *         face[0] begins at offset·360° clockwise from the right and continues
+	 *         clockwise (as seen on screen)
 	 */
 	public static PShape radialSortFaces(final PShape mesh, final PVector centre, final double offset) {
 		record FaceInfo(PShape face, double angle, double dist2) {

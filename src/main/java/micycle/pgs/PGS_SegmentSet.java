@@ -854,15 +854,17 @@ public class PGS_SegmentSet {
 	}
 
 	/**
-	 * Extracts a list of unique PEdge segments representing the given shape.
+	 * Extracts a list of PEdge segments representing the given shape. Edges are not
+	 * de-duplicated: an edge shared by several faces of a mesh appears once per
+	 * face.
 	 * <p>
 	 * This method iterates through all the child shapes of the input shape,
 	 * creating PEdge segments for each pair of consecutive vertices.
 	 *
 	 * @param shape The shape from which to extract the edges. Supports holes and
 	 *              GROUP shapes.
-	 * @return A list of unique PEdge segments representing the edges of the input
-	 *         shape and its child shapes.
+	 * @return A list of PEdge segments representing the edges of the input shape
+	 *         and its child shapes.
 	 * @since 1.4.0
 	 */
 	public static List<PEdge> fromPShape(PShape shape) {

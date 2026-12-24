@@ -101,6 +101,11 @@ public final class PGS_Contour {
 	 * <p>
 	 * The method employs three parameters to prune (simplify) the resulting medial
 	 * axis according to distinct features.
+	 * <p>
+	 * The medial axis is computed from the vertices of the shape alone, so shapes
+	 * with sparse vertices (such as rectangles) should be densified beforehand (see
+	 * {@link PGS_Processing#densify(PShape, double) densify()}). Otherwise the
+	 * result may be empty, or lie partly outside the shape.
 	 *
 	 * @param shape             The PShape to calculate the medial axis for.
 	 * @param axialThreshold    A value in the range of 0 to 1 that determines the
@@ -374,8 +379,8 @@ public final class PGS_Contour {
 	 * and a given "high point". Isolines represent the "elevation", or euclidean
 	 * distance, between a location in the shape and the "high point".
 	 * <p>
-	 * Assigns each point feature a number equal to the distance between geometry's
-	 * centroid and the point.
+	 * Assigns each vertex a number equal to the distance between it and
+	 * <code>highPoint</code>.
 	 *
 	 * @param shape           the bounds in which to draw isolines
 	 * @param highPoint       position of "high" point within the shape
@@ -451,9 +456,11 @@ public final class PGS_Contour {
 	 * @param points    Collection of PVectors representing sample locations. The
 	 *                  <code>z</code> coordinate of each PVector defines the
 	 *                  elevation at that point.
-	 * @param intervals The number of contour levels (isolines) to generate between
-	 *                  the minimum and maximum Z values in the input points. Must
-	 *                  be greater than zero.
+	 * @param intervals The number of contour levels to generate. Levels are equally
+	 *                  spaced starting at (and including) the minimum Z value, but
+	 *                  excluding the maximum. The level at the minimum itself is
+	 *                  usually degenerate, so there is generally one fewer visible
+	 *                  level than this. Must be greater than zero.
 	 * @param smoothing The amount of smoothing to apply to the generated isolines.
 	 *                  The smoothing algorithm and valid range depend on
 	 *                  implementation.
@@ -496,7 +503,9 @@ public final class PGS_Contour {
 	 *                             isolines (e.g. a value of 1 will generate
 	 *                             isolines at each 1 unit of height)
 	 * @param isolineMin           minimum value represented by isolines
-	 * @param isolineMax           maximum value represented by isolines
+	 * @param isolineMax           upper limit of values represented by isolines
+	 *                             (exclusive; no isoline is generated at this value
+	 *                             itself)
 	 * @return a map of {isoline -> height of the isoline}
 	 */
 	public static Map<PShape, Float> isolines(Collection<PVector> points, double intervalValueSpacing, double isolineMin, double isolineMax) {
@@ -515,7 +524,9 @@ public final class PGS_Contour {
 	 *                             isolines (e.g. a value of 1 will generate
 	 *                             isolines at each 1 unit of height)
 	 * @param isolineMin           minimum value represented by isolines
-	 * @param isolineMax           maximum value represented by isolines
+	 * @param isolineMax           upper limit of values represented by isolines
+	 *                             (exclusive; no isoline is generated at this value
+	 *                             itself)
 	 * @param smoothing            Number of contour smoothing passes to perform.
 	 *                             The best choice for this value depends on the
 	 *                             requirements of the application. Values in the
@@ -815,7 +826,6 @@ public final class PGS_Contour {
 	 *                  contours.
 	 * @param intervals The number of successive contour lines.
 	 * @param reference The reference point used for distance comparison.
-	 * @param seed      Random seed for Poisson-disc sampling of interior points.
 	 * @return A GROUP PShape where each child is a closed contour line or a contour
 	 *         segment, together forming the contrast field visualisation as a
 	 *         vector contour map.

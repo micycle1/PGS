@@ -115,8 +115,8 @@ public final class PGS_ShapeBoolean {
 	 * @param mesh A mesh-like GROUP shape that will be intersected with the
 	 *             polygonal area.
 	 * @param area A polygonal shape with which the mesh will be intersected.
-	 * @return A GROUP shape where each child shape represents the union of one mesh
-	 *         face with the area.
+	 * @return A GROUP shape where each child shape represents the intersection of
+	 *         one mesh face with the area.
 	 * @since 1.3.0
 	 */
 	public static PShape intersectMesh(final PShape mesh, final PShape area) {
@@ -250,8 +250,8 @@ public final class PGS_ShapeBoolean {
 	 * @param b The second input geometry as a {@link PShape}, or {@code null} to
 	 *          use only {@code a}'s linework.
 	 * @return A new {@link PShape} representing the polygonal faces created by the
-	 *         union of the input geometries' linework. Returns {@code null} if the
-	 *         input geometries do not produce any valid polygonal faces.
+	 *         union of the input geometries' linework. Returns an empty shape if
+	 *         the input geometries do not produce any valid polygonal faces.
 	 * @since 2.1
 	 */
 	public static PShape unionLines(PShape a, @Nullable PShape b) {
@@ -277,7 +277,7 @@ public final class PGS_ShapeBoolean {
 	 * @param shapes Zero or more {@link PShape} instances whose linework will be
 	 *               unioned. May be empty.
 	 * @return A new {@link PShape} representing polygonal faces created by the
-	 *         union of the provided shapes' linework, or {@code null} if no valid
+	 *         union of the provided shapes' linework, or an empty shape if no valid
 	 *         polygonal faces resulted.
 	 * @since 2.1
 	 */
@@ -298,7 +298,7 @@ public final class PGS_ShapeBoolean {
 	 *               {@code null} elements which will be ignored. The collection
 	 *               itself should not be {@code null}.
 	 * @return A new {@link PShape} representing the polygonal faces created by the
-	 *         union of the provided shapes' linework, or {@code null} if no valid
+	 *         union of the provided shapes' linework, or an empty shape if no valid
 	 *         polygonal faces were produced.
 	 * @since 2.1
 	 */
@@ -332,8 +332,11 @@ public final class PGS_ShapeBoolean {
 	 * a triangulation, Voronoi diagram or any of the tilings in
 	 * {@link PGS_Tiling}). Under that assumption the faces can be merged by simply
 	 * discarding shared edges, which is much faster than a general-purpose union.
-	 * If the coverage union fails (for example, because faces overlap or adjacent
-	 * edges don't match), the method falls back to a slower general union.
+	 * If the coverage union throws an error, the method falls back to a slower
+	 * general union. Note that overlapping faces or mismatched edges do not
+	 * generally cause an error; in such cases the faces may be left unmerged and
+	 * the output may be invalid. Use {@link #union(PShape...) union()} for inputs
+	 * that don't form a coverage.
 	 * <p>
 	 * Holes in the mesh (regions enclosed by faces but not covered by any face)
 	 * are kept as holes in the output. Faces that don't touch the rest of the
@@ -362,8 +365,11 @@ public final class PGS_ShapeBoolean {
 	 * a triangulation, Voronoi diagram or any of the tilings in
 	 * {@link PGS_Tiling}). Under that assumption the faces can be merged by simply
 	 * discarding shared edges, which is much faster than a general-purpose union.
-	 * If the coverage union fails (for example, because faces overlap or adjacent
-	 * edges don't match), the method falls back to a slower general union.
+	 * If the coverage union throws an error, the method falls back to a slower
+	 * general union. Note that overlapping faces or mismatched edges do not
+	 * generally cause an error; in such cases the faces may be left unmerged and
+	 * the output may be invalid. Use {@link #union(PShape...) union()} for inputs
+	 * that don't form a coverage.
 	 * <p>
 	 * Holes in the mesh (regions enclosed by faces but not covered by any face)
 	 * are kept as holes in the output. Faces that don't touch the rest of the
@@ -515,7 +521,7 @@ public final class PGS_ShapeBoolean {
 	 * shape.
 	 *
 	 * @param mesh A GROUP PShape that represents a mesh-like shape.
-	 * @param area A polygonal PShape from which the mesh shape is subtracted.
+	 * @param area A polygonal PShape to subtract from the mesh.
 	 * @return A GROUP PShape, where each child shape is the result of the area
 	 *         being subtracted from a single mesh face.
 	 * @since 1.3.0

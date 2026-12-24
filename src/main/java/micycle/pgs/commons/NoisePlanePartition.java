@@ -84,7 +84,10 @@ public final class NoisePlanePartition {
 		return recursivePartitionParallel(canvas, 0, false, parallelLevels);
 	}
 
-	/** Convenience method: parallelise roughly over the first 4 pieces. */
+	/**
+	 * Convenience method: parallelises the first 3 recursion levels (roughly the
+	 * first 8 branches).
+	 */
 	public List<Polygon> partitionParallelFirst4() {
 		return partitionParallel(3);
 	}

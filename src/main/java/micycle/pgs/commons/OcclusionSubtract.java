@@ -145,8 +145,8 @@ public final class OcclusionSubtract {
 	 * from lower items.
 	 * <p>
 	 * This method is parallel: each output element is computed independently.
-	 * Returns a list aligned with the input draw order (same size; elements may be
-	 * null).
+	 * Returns a list that follows the input draw order; null items are omitted, so
+	 * indices do not necessarily match those of the input.
 	 *
 	 * @return visible geometries after areal occlusion subtraction
 	 */

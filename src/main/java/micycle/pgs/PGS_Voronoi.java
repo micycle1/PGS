@@ -223,9 +223,8 @@ public final class PGS_Voronoi {
 	 *                      Steiner points to be used as additional sites in the
 	 *                      diagram.
 	 * @param relaxations   the number of times to relax the diagram. 0 or greater.
-	 * @return a GROUP PShape, where each child shape is a Voronoi cell. The
-	 *         <code>.name</code> value of each cell is set to the integer index of
-	 *         its vertex site.
+	 * @return the raw {@link BoundedVoronoiDiagram} object, or null if the shape
+	 *         has fewer than 3 vertices
 	 * @see #innerVoronoi(Collection)
 	 */
 	public static BoundedVoronoiDiagram innerVoronoiRaw(final PShape shape, @Nullable final double[] bounds, @Nullable final Collection<PVector> steinerPoints,
@@ -365,10 +364,8 @@ public final class PGS_Voronoi {
 	 *                    iterations to perform on the Voronoi diagram. This process
 	 *                    can help make the cells more uniform in size and shape. A
 	 *                    value of 0 indicates no relaxation.
-	 * @return a {@link PShape} object representing the Voronoi diagram, where each
-	 *         child shape corresponds to a Voronoi cell associated with each input
-	 *         point. The PShape is of type GROUP, allowing for collective
-	 *         manipulation of the cells.
+	 * @return the raw {@link BoundedVoronoiDiagram} object, or null if there are
+	 *         fewer than 3 points
 	 * @since 2.0
 	 * @see #innerVoronoi(PShape, boolean, double[], Collection, int) for a more
 	 *      detailed method that allows for additional customization of the Voronoi
@@ -500,13 +497,6 @@ public final class PGS_Voronoi {
 	 * <li>{@code (.x, .y)} is the site coordinate</li>
 	 * <li>{@code .z} is the site's weight (in the same units as {@code x/y})</li>
 	 * </ul>
-	 * <p>
-	 * Post-processing:
-	 * <ul>
-	 * <li>If {@code forceConforming} is {@code true}, additional meshing/coverage
-	 * operations are applied to remove tiny gaps between adjacent cells and
-	 * simplify the interior boundaries.</li>
-	 * </ul>
 	 *
 	 * @param weightedSites a collection of weighted sites encoded as PVectors:
 	 *                      {@code (.x, .y)} position and {@code .z} weight
@@ -621,7 +611,8 @@ public final class PGS_Voronoi {
 	 *               output diagram.
 	 * @param bounds A double array of form <code>[minX, minY, maxX, maxY]</code>
 	 *               representing the axis-aligned bounding box for clipping the
-	 *               diagram.
+	 *               diagram. The box is enlarged where necessary to contain all
+	 *               sites.
 	 * @return A {@link PShape} representing the farthest-point Voronoi diagram.
 	 *         Each cell corresponds to the region for one convex hull vertex site.
 	 * @since 2.1
@@ -696,7 +687,7 @@ public final class PGS_Voronoi {
 	 * <p>
 	 * Unlike an <b>additively-weighted Voronoi diagram</b> (a.k.a. Apollonius
 	 * diagram), where distance is modified by <i>subtracting</i> a radius/weight
-	 * and cell boundaries are typically <b>curved</b> (circular arcs), the power
+	 * and cell boundaries are typically <b>curved</b> (hyperbolic arcs), the power
 	 * diagram uses <i>power distance</i> (squared distance with a weight offset),
 	 * which keeps boundaries <b>linear</b> and cells convex.
 	 * <p>

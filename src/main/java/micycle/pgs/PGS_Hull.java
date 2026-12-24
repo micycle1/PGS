@@ -151,6 +151,10 @@ public class PGS_Hull {
 
 	/**
 	 * Computes the concave hull of a point set using a breadth-first method.
+	 * <p>
+	 * Note that <code>edgeLengthRatio</code> is squared before use, so that the
+	 * output changes more linearly as the value goes from 0 to 1 (e.g. a value of
+	 * 0.5 gives an effective ratio of 0.25).
 	 * 
 	 * @param points
 	 * @param edgeLengthRatio Sets the target maximum edge length ratio for the

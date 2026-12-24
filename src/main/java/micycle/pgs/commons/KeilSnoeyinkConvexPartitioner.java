@@ -22,7 +22,8 @@ import org.locationtech.jts.geom.PrecisionModel;
  * the dynamic-programming algorithm originally exposed as ConvexPartition_OPT
  * in the polypartition library. The algorithm minimizes the number of added
  * diagonals (hence the number of convex pieces) and reconstructs an optimal
- * partition of the input.
+ * partition of the input. Holes are first bridged using a greedy method, so for
+ * polygons with holes the partition is valid but not necessarily minimal.
  * <p>
  * Complexity: worst-case O(n^3) time.
  * </p>
@@ -40,7 +41,8 @@ public final class KeilSnoeyinkConvexPartitioner {
 	 * <p>
 	 * This is the public entry point for the Keil &amp; Snoeyink
 	 * dynamic-programming partition. Holes in the input polygon are bridged to
-	 * produce simple polygons prior to the DP on each simple polygon.
+	 * produce simple polygons prior to the DP on each simple polygon; in this case
+	 * the result is not necessarily optimal.
 	 * </p>
 	 *
 	 * @param input non-null Polygon (may contain holes)

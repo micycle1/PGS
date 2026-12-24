@@ -127,7 +127,9 @@ public class PGS_Construction {
 	 * @param n       number of sides
 	 * @param centerX centre point X
 	 * @param centerY centre point Y
-	 * @param width   polygon width
+	 * @param width   circumradius of the polygon (the distance from its centre to
+	 *                each vertex). Note this is not the overall width, which is up
+	 *                to twice as large.
 	 * @return a PShape representing a regular polygon
 	 * @since 2.0
 	 */
@@ -153,10 +155,11 @@ public class PGS_Construction {
 	 * roundness:
 	 * <ul>
 	 * <li><b>power &lt; 1</b>: produces star-like (concave) forms</li>
-	 * <li><b>power = 1</b>: produces a square (with rounded corners due to
-	 * sampling)</li>
-	 * <li><b>power &gt; 1</b>: increasingly resembles a circle as power
-	 * increases</li>
+	 * <li><b>power = 1</b>: produces a diamond (a square rotated by 45°)</li>
+	 * <li><b>power = 2</b>: produces a circle; values between 1 and 2 lie between a
+	 * diamond and a circle</li>
+	 * <li><b>power &gt; 2</b>: increasingly resembles an axis-aligned square as
+	 * power increases</li>
 	 * </ul>
 	 * 
 	 * @param centerX  the x-coordinate of the supercircle center
@@ -164,7 +167,8 @@ public class PGS_Construction {
 	 * @param diameter the diameter of the supercircle (distance from side to side)
 	 * @param power    the exponent controlling the "circularity" (roundness or
 	 *                 squareness) of the shape; values &lt; 1 yield star-like
-	 *                 shapes, 1 is a square, values &gt; 1 become more circular
+	 *                 shapes, 1 is a diamond, 2 is a circle, and larger values tend
+	 *                 towards a square
 	 * @return a {@link PShape} representing the generated supercircle
 	 */
 	public static PShape createSupercircle(double centerX, double centerY, double diameter, double power) {
@@ -250,9 +254,9 @@ public class PGS_Construction {
 	 * center.
 	 * <p>
 	 * The arc begins at the given orientation angle (measured from the 12 o'clock
-	 * position, in radians) and extends counterclockwise by the specified angular
-	 * size. If the arc angle is equal to or greater than 2&pi;, a full ellipse is
-	 * generated.
+	 * position, in radians) and extends clockwise (on screen) by the specified
+	 * angular size. If the arc angle is equal to or greater than 2&pi;, a full
+	 * ellipse is generated.
 	 * <p>
 	 * The resulting {@link PShape} is suitable for rendering a pie-slice or sector
 	 * from an ellipse or circle.
@@ -406,7 +410,9 @@ public class PGS_Construction {
 	 *
 	 * @param centerX  the x-coordinate of the blobbie center
 	 * @param centerY  the y-coordinate of the blobbie center
-	 * @param maxWidth the maximum width (diameter) of the blobbie
+	 * @param maxWidth the base width (mean diameter) of the blobbie. When
+	 *                 <code>a</code> or <code>b</code> are non-zero its lobes can
+	 *                 extend beyond this.
 	 * @param a        2-lobed deformation parameter; together with b, controls the
 	 *                 main shape undulations (<b>a + b < 1</b> for simple forms)
 	 * @param b        3-lobed deformation parameter; see note above
@@ -541,7 +547,8 @@ public class PGS_Construction {
 	 * 
 	 * @param centerX The x coordinate of the center of the gear
 	 * @param centerY The y coordinate of the center of the gear
-	 * @param radius  maximum radius of gear teeth
+	 * @param radius  mean radius of the gear, midway between the roots and tips of
+	 *                its teeth. The teeth extend approximately 10% beyond this.
 	 * @param n       number of gear teeth
 	 * @return the gear shape
 	 * @since 1.4.0
@@ -987,11 +994,16 @@ public class PGS_Construction {
 
 	/**
 	 * Creates a Hilbert Curve shape, a type of plane-filling curve.
+	 * <p>
+	 * The curve is fitted to a centred square whose side is the smaller of
+	 * <code>width</code> and <code>height</code>, so it only fills these dimensions
+	 * when they are equal.
 	 * 
 	 * @param width  pixel width of the curve
 	 * @param height pixel height of the curve
 	 * @param order  order of the hilbert curve. should be at least 0
-	 * @return a stroked PATH PShape, anchored at (0, 0)
+	 * @return a stroked PATH PShape, centred within the rectangle having corners
+	 *         (0, 0) and (width, height)
 	 * @since 1.3.0
 	 */
 	public static PShape createHilbertCurve(double width, double height, int order) {
@@ -1075,12 +1087,17 @@ public class PGS_Construction {
 
 	/**
 	 * Creates a Sierpiński Carpet shape, a type of plane fractal.
+	 * <p>
+	 * The carpet is fitted to a centred square whose side is the smaller of
+	 * <code>width</code> and <code>height</code>, so it only fills these dimensions
+	 * when they are equal.
 	 * 
 	 * @param width  pixel width of the curve
 	 * @param height pixel height of the curve
 	 * @param order  the number of recursive subdivisions (at least 0, probably no
 	 *               more than 5)
-	 * @return carpet shape, anchored at (0, 0)
+	 * @return carpet shape, centred within the rectangle having corners (0, 0) and
+	 *         (width, height)
 	 * @since 1.3.0
 	 */
 	public static PShape createSierpinskiCarpet(double width, double height, int order) {
@@ -1095,11 +1112,16 @@ public class PGS_Construction {
 
 	/**
 	 * Creates a Koch Snowflake shape, a fractal curve.
+	 * <p>
+	 * The snowflake's width is the smaller of <code>width</code> and
+	 * <code>height</code>, and its height is approximately 15% larger than its
+	 * width, so it can extend beyond the given height.
 	 * 
-	 * @param width  pixel width of the curve's envelope
-	 * @param height pixel width of the curve's envelope
+	 * @param width  pixel width of the area in which to fit the curve
+	 * @param height pixel height of the area in which to fit the curve
 	 * @param order  the number of recursive subdivisions (at least 0)
-	 * @return snowflake shape, whose envelope is anchored at (0, 0)
+	 * @return snowflake shape, centred horizontally between 0 and
+	 *         <code>width</code>
 	 * @since 1.3.0
 	 */
 	public static PShape createKochSnowflake(double width, double height, int order) {

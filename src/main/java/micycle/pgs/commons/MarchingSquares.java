@@ -24,6 +24,10 @@ public final class MarchingSquares {
 	/**
 	 * Builds isolines by sampling a regular grid over a rectangle and evaluating a
 	 * user-provided height function z=f(x,y) at each sample.
+	 * <p>
+	 * If the size of the bounds is not a multiple of {@code sampleSpacing}, the
+	 * remaining strip (narrower than one spacing) along xmax and/or ymax is not
+	 * sampled.
 	 *
 	 * @param bounds               [xmin, ymin, xmax, ymax] of the sampling area
 	 * @param sampleSpacing        grid spacing in pixels (smaller = more detail,
@@ -38,6 +42,10 @@ public final class MarchingSquares {
 	/**
 	 * Builds isolines by sampling a regular grid over a rectangle and evaluating a
 	 * user-provided height function z=f(x,y) at each sample.
+	 * <p>
+	 * If the size of the bounds is not a multiple of {@code sampleSpacing}, the
+	 * remaining strip (narrower than one spacing) along xmax and/or ymax is not
+	 * sampled.
 	 *
 	 * @param bounds               [xmin, ymin, xmax, ymax] of the sampling area
 	 * @param sampleSpacing        grid spacing in pixels (smaller = more detail,
@@ -155,10 +163,13 @@ public final class MarchingSquares {
 	/**
 	 * Traces only the zero-contour (fn = 0) using marching squares. Useful for
 	 * implicit curves like Voronoi edges where you want f(x,y)=0 only.
+	 * <p>
+	 * If the size of the bounds is not a multiple of {@code sampleSpacing}, the
+	 * remaining strip (narrower than one spacing) along xmax and/or ymax is not
+	 * sampled.
 	 *
 	 * @param bounds        [xmin, ymin, xmax, ymax] of the sampling area
 	 * @param sampleSpacing grid spacing in pixels (smaller = more detail, slower)
-	 * @param smoothing     unused
 	 * @param fn            (x,y) -> value whose zero-set is traced
 	 * @return map of PShape -> level (always 0f)
 	 */

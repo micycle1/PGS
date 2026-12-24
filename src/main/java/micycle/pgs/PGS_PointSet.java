@@ -272,7 +272,9 @@ public final class PGS_PointSet {
 	 * @param points list of points to sort. a list requires at least 24 points to
 	 *               be sorted.
 	 * @return a sorted <b>copy</b> of the input list, having a different order
-	 *         according to points' Hilbert ranking of their (x, y) coordinate
+	 *         according to points' Hilbert ranking of their (x, y) coordinate. If
+	 *         the input has fewer than 24 points, the input list itself is returned
+	 *         (not a copy).
 	 * @since 1.3.0
 	 */
 	public static List<PVector> hilbertSort(List<PVector> points) {

@@ -128,8 +128,11 @@ public final class PGS_Processing {
 	 * specific position along its perimeter.
 	 * 
 	 * @param shape             A lineal or polygonal shape. If the input is a GROUP
-	 *                          shape, a single point will be extracted from its
-	 *                          first child shape.
+	 *                          of polygons, a single point will be extracted from
+	 *                          its first polygon; if it is a GROUP of lines, the
+	 *                          position is measured along all of the lines in
+	 *                          sequence. A GROUP mixing polygons and lines is not
+	 *                          supported.
 	 * @param perimeterPosition A normalised position along the perimeter of a shape
 	 *                          [0...1]. 0 corresponds to the starting point of the
 	 *                          shape's perimeter, and 1 corresponds to the ending
@@ -159,8 +162,11 @@ public final class PGS_Processing {
 	 * distance along its perimeter.
 	 * 
 	 * @param shape             A lineal or polygonal shape. If the input is a GROUP
-	 *                          shape, a single point will be extracted from its
-	 *                          first child shape.
+	 *                          of polygons, a single point will be extracted from
+	 *                          its first polygon; if it is a GROUP of lines, the
+	 *                          position is measured along all of the lines in
+	 *                          sequence. A GROUP mixing polygons and lines is not
+	 *                          supported.
 	 * @param perimeterDistance Distance along shape perimeter to extract the point.
 	 *                          0 corresponds to the first vertex of the shape's
 	 *                          perimeter.
@@ -282,7 +288,7 @@ public final class PGS_Processing {
 	 * @param offsetDistance     perpendicular offset applied to each sampled point
 	 * @return a list of PVector points sampled from every linear component; empty
 	 *         if no samples are produced
-	 * @see #applyToLinealGeometries(PShape, java.util.function.UnaryOperator)
+	 * @see #pointsOnExterior(PShape, int, double)
 	 * @since 1.3.0
 	 */
 	public static List<PVector> pointsOnExterior(PShape shape, double interPointDistance, double offsetDistance) {
@@ -564,7 +570,10 @@ public final class PGS_Processing {
 	 * intersections of the shape's lineal components (exterior rings, interior
 	 * rings/holes and standalone LineStrings).
 	 * <p>
-	 * Note <i>endpoint-endpoint</i> intersections ("touches") are not included.
+	 * Note that touches at a segment endpoint are not included, whether
+	 * <i>endpoint-endpoint</i> or where the endpoint of one segment lies on the
+	 * interior of another (a "T-junction"). The two-shape overload does include
+	 * T-junctions.
 	 *
 	 * @param a the input shape whose linework will be tested for self-intersections
 	 * @return a List<PVector> containing self-intersection points; empty if none
@@ -727,14 +736,8 @@ public final class PGS_Processing {
 	}
 
 	/**
-	 * Generates N random points that lie within the shape region.
-	 * <p>
-	 * This is a fast method but note that the underlying algorithm makes a minor
-	 * trade-off for its speed: the resulting point set is slightly more uniformly
-	 * distributed over the input shape compared to a purely random approach (this
-	 * arises because the shape is first divided into triangles; each triangle is
-	 * then sampled a <b>fixed</b> number of times according to its area relative to
-	 * the whole).
+	 * Generates N random points that lie within the shape region. Points are
+	 * distributed uniformly at random over the shape's area.
 	 * 
 	 * @param shape  defines the region in which random points are generated
 	 * @param points number of points to generate within the shape region
@@ -749,15 +752,9 @@ public final class PGS_Processing {
 
 	/**
 	 * Generates N random points that are contained within the shape region. Points
-	 * are distributed completely randomly. This method accepts a seed for the RNG
-	 * when identical sequences of random points are required.
-	 * <p>
-	 * This is a fast method but note that the underlying algorithm makes a minor
-	 * trade-off for its speed: the resulting point set is slightly more uniformly
-	 * distributed over the input shape compared to a purely random approach (this
-	 * arises because the shape is first divided into triangles; each triangle is
-	 * then sampled a <b>fixed</b> number of times according to its area relative to
-	 * the whole).
+	 * are distributed uniformly at random over the shape's area. This method
+	 * accepts a seed for the RNG when identical sequences of random points are
+	 * required.
 	 * 
 	 * @param shape  defines the region in which random points are generated
 	 * @param points number of points to generate within the shape region
@@ -773,15 +770,17 @@ public final class PGS_Processing {
 	}
 
 	/**
-	 * Generates up to <code>maxPoints</code> number of random points that are
-	 * contained within the shape region. Points are distributed according to a grid
-	 * of cells (one point randomly located in each cell), based on the envelope of
-	 * the shape.
+	 * Generates approximately <code>maxPoints</code> random points (before clipping
+	 * to the shape) that are contained within the shape region. Points are
+	 * distributed according to a grid of cells (one point randomly located in each
+	 * cell), based on the envelope of the shape.
 	 * 
 	 * @param shape               defines the region in which random points are
 	 *                            generated
-	 * @param maxPoints           maximum number of points, if this shape was its
-	 *                            own envelope
+	 * @param maxPoints           target number of points, if this shape was its own
+	 *                            envelope. This is rounded up to the next square
+	 *                            number (e.g. 10 becomes 16), so more points than
+	 *                            this can be returned.
 	 * @param constrainedToCircle Sets whether generated points are constrained to
 	 *                            lie within a circle contained within each grid
 	 *                            cell. This provides greater separation between
@@ -802,18 +801,20 @@ public final class PGS_Processing {
 	}
 
 	/**
-	 * Generates up to <code>maxPoints</code> number of random points that are
-	 * contained within the shape region. Points are distributed according to a grid
-	 * of cells (one point randomly located in each cell), based on the envelope of
-	 * the shape.
+	 * Generates approximately <code>maxPoints</code> random points (before clipping
+	 * to the shape) that are contained within the shape region. Points are
+	 * distributed according to a grid of cells (one point randomly located in each
+	 * cell), based on the envelope of the shape.
 	 * <p>
 	 * This method accepts a seed for the RNG when identical sequences of random
 	 * points are required.
 	 * 
 	 * @param shape               defines the region in which random points are
 	 *                            generated
-	 * @param maxPoints           maximum number of points, if this shape was its
-	 *                            own envelope
+	 * @param maxPoints           target number of points, if this shape was its own
+	 *                            envelope. This is rounded up to the next square
+	 *                            number (e.g. 10 becomes 16), so more points than
+	 *                            this can be returned.
 	 * @param constrainedToCircle Sets whether generated points are constrained to
 	 *                            lie within a circle contained within each grid
 	 *                            cell. This provides greater separation between
@@ -932,12 +933,14 @@ public final class PGS_Processing {
 	}
 
 	/**
-	 * Extracts all the holes from a shape, returning them as if they are polygons.
+	 * Extracts all the holes from a shape, returning the outline of each as a
+	 * closed path.
 	 * 
 	 * @param shape the PShape to extract holes from
 	 * @return a new PShape that represents the holes extracted from the input
-	 *         shape. If the input had multiple holes, the output is a GROUP PShape
-	 *         where each child is polygon of one hole.
+	 *         shape. The output is always a GROUP PShape (even when there are zero
+	 *         or one holes), where each child is the closed, unfilled PATH of one
+	 *         hole. These are lineal rather than polygonal, so have no area.
 	 * @since 1.4.0
 	 */
 	public static PShape extractHoles(PShape shape) {
@@ -1005,12 +1008,14 @@ public final class PGS_Processing {
 	 * and dropped — the result contains faces only.
 	 *
 	 * The returned PShape is a GROUP whose children are PShapes representing each
-	 * detected face.
+	 * detected face. If exactly one face is found, that face is returned directly
+	 * (rather than a GROUP).
 	 *
 	 * @param shape a PShape whose linework (edges) will be used to find polygonal
 	 *              faces; can include existing polygons or line primitives
 	 * @return a GROUP PShape containing only the polygonal faces discovered from
-	 *         the input linework; dangles and non-enclosed edges are not included
+	 *         the input linework (or the lone face itself, if only one is found);
+	 *         dangles and non-enclosed edges are not included
 	 * @since 2.2
 	 */
 	public static PShape polygonize(PShape shape) {
@@ -1034,7 +1039,7 @@ public final class PGS_Processing {
 	}
 
 	/**
-	 * Splits a shape into <code>4^(1+recursions)</code> rectangular partitions.
+	 * Splits a shape into <code>4^splitDepth</code> rectangular partitions.
 	 * <p>
 	 * This method performs a recursive split operation on the given shape, dividing
 	 * it into a finer grid of rectangular partitions. Each recursion further
@@ -1048,7 +1053,8 @@ public final class PGS_Processing {
 	 * 
 	 * @param shape      The shape to be split into rectangular partitions.
 	 * @param splitDepth The number of split recursions to perform, determining the
-	 *                   level of partitioning and grid refinement.
+	 *                   level of partitioning and grid refinement. A value of 0
+	 *                   leaves the shape unsplit.
 	 * @return A GROUP PShape, where each child shape represents one of the quadrant
 	 *         partitions of the original shape.
 	 * @see #split(PShape)
@@ -1209,7 +1215,7 @@ public final class PGS_Processing {
 	 * <p>
 	 * This implementation uses the optimal Keil &amp; Snoeyink dynamic-programming
 	 * approach, which minimises the number of added diagonals and thus the number
-	 * of convex pieces.
+	 * of convex pieces (for polygons without holes).
 	 * <p>
 	 * The input may be a single polygon PShape or a GROUP PShape containing
 	 * multiple polygon children. Each polygon child is partitioned independently;
@@ -1218,7 +1224,8 @@ public final class PGS_Processing {
 	 * returned (rather than a GROUP).
 	 * <p>
 	 * Polygons with interior holes are supported — holes are bridged to produce
-	 * simple polygons prior to partitioning.
+	 * simple polygons prior to partitioning. In this case the number of pieces is
+	 * not necessarily minimal.
 	 * 
 	 * @param shape a non-null PShape representing a polygon or a GROUP of polygons
 	 * @return a GROUP PShape whose children are convex, simple polygon partitions
@@ -1458,7 +1465,8 @@ public final class PGS_Processing {
 	 *
 	 * @param shape The {@code PShape} containing linear geometry.
 	 * @return A GROUP {@code PShape} whose children are the dissolved
-	 *         maximal-length lines.
+	 *         maximal-length lines; if there is only one such line, it is returned
+	 *         directly (rather than in a GROUP).
 	 * @since 2.1
 	 */
 	public static PShape dissolve(PShape shape) {
@@ -1528,7 +1536,8 @@ public final class PGS_Processing {
 	 * @since 1.4.0
 	 * @return A new PShape that contains only the children shapes of the input
 	 *         shape that satisfy the given Predicate function
-	 *         (<code>==false</code>).
+	 *         (<code>==false</code>). If only one child remains, that child (the
+	 *         original object) is returned directly.
 	 */
 	public static PShape filterChildren(PShape shape, Predicate<PShape> filterFunction) {
 		filterFunction = filterFunction.negate();
@@ -1551,9 +1560,10 @@ public final class PGS_Processing {
 	 * <li>Return null to remove the shape</li>
 	 * </ul>
 	 * <p>
-	 * Note: This method creates a new PShape and does not modify the original shape
-	 * or its children. The hierarchical structure of the original shape is not
-	 * preserved in the result.
+	 * Note: This method creates a new PShape, but the function receives the
+	 * original child shapes (not copies), so a function that modifies its argument
+	 * in-place will modify the children of the input shape. The hierarchical
+	 * structure of the original shape is not preserved in the result.
 	 *
 	 * @param shape    The PShape whose children will be transformed.
 	 * @param function A UnaryOperator that takes a PShape as input and returns a
@@ -1584,9 +1594,10 @@ public final class PGS_Processing {
 	 * <li>Return null to exclude the shape from the final result</li>
 	 * </ul>
 	 * <p>
-	 * Note: This method creates a new PShape and does not modify the original shape
-	 * or its children. The hierarchical structure of the original shape is not
-	 * preserved in the result.
+	 * Note: This method creates a new PShape, but the function receives the
+	 * original child shapes (not copies), so a function that modifies its argument
+	 * in-place will modify the children of the input shape. The hierarchical
+	 * structure of the original shape is not preserved in the result.
 	 * <p>
 	 * Example usage:
 	 * 

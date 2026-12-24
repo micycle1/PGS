@@ -262,8 +262,8 @@ public final class PGS_Tiling {
 	 * <li>forceOpposite == <code>true</code> → mostly long, quadrilateral strips
 	 * that span the full width or height of the rectangle.</li>
 	 * <li>forceOpposite == <code>false</code> → a richer variety of cell shapes
-	 * (triangles, trapezoids, L-shapes, etc.) that may not stretch all the way
-	 * across.</li>
+	 * (triangles, trapezoids and other convex polygons) that may not stretch all
+	 * the way across.</li>
 	 * </ul>
 	 * </p>
 	 *
@@ -326,12 +326,10 @@ public final class PGS_Tiling {
 	 * </ul>
 	 * </p>
 	 * 
-	 * @param width        the width of the plane
-	 * @param height       the height of the plane
-	 * @param arcs         the number of circles to seed along the boundary
-	 * @param circlePoints the number of linear segments used to approximate each
-	 *                     circle
-	 * @param seed         the random seed for reproducible circle placement & radii
+	 * @param width  the width of the plane
+	 * @param height the height of the plane
+	 * @param arcs   the number of circles to seed along the boundary
+	 * @param seed   the random seed for reproducible circle placement & radii
 	 * @return a GROUP PShape containing the polygonal faces formed by the plane
 	 *         plus the seeded circles
 	 * @since 2.1
@@ -714,8 +712,9 @@ public final class PGS_Tiling {
 	 * coordinates may differ by float rounding error. Merge vertices with a small
 	 * tolerance if a connected mesh is needed. Hexagons are placed from the origin
 	 * until their position exceeds {@code width}/{@code height}, so the tiling
-	 * covers the plane and generally extends past its right and bottom edges (it is
-	 * not clipped).
+	 * generally extends past the right and bottom edges of the plane (it is not
+	 * clipped). The left and top edges are ragged, leaving small gaps there that
+	 * are not covered by any hexagon.
 	 *
 	 * @param width      width of the tiling plane
 	 * @param height     height of the tiling plane
@@ -803,7 +802,7 @@ public final class PGS_Tiling {
 	 *
 	 * @param width    width of the tiling plane
 	 * @param height   height of the tiling plane
-	 * @param tileSize diameter of each tile
+	 * @param tileSize side length of each tile
 	 * @return a GROUP PShape, where each child shape is a tile of the tiling
 	 * @since 1.3.0
 	 */
@@ -817,7 +816,7 @@ public final class PGS_Tiling {
 	 *
 	 * @param width    width of the tiling plane
 	 * @param height   height of the tiling plane
-	 * @param tileSize diameter of each tile
+	 * @param tileSize side length of each tile
 	 * @param seed     the random seed
 	 * @return a GROUP PShape, where each child shape is a tile of the tiling
 	 * @since 1.3.0

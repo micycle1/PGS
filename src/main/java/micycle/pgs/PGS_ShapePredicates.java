@@ -322,8 +322,8 @@ public final class PGS_ShapePredicates {
 
 	/**
 	 * Returns the diameter of a shape. Diameter is the maximum distance between any
-	 * 2 coordinates on the shape perimeter; this is equal to the diameter of the
-	 * circumscribed circle.
+	 * 2 coordinates on the shape perimeter. Note this can be smaller than the
+	 * diameter of the minimum bounding circle.
 	 * 
 	 * @param shape the shape to measure
 	 * @return the diameter of the shape

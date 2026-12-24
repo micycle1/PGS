@@ -126,7 +126,8 @@ public final class PGS_CirclePacking {
 	/**
 	 * Generates a random circle packing of the input shape by generating random
 	 * points one-by-one and calculating the maximum radius a circle at each point
-	 * can have (such that it's tangent to its nearest circle or a shape vertex).
+	 * can have (such that it's tangent to its nearest circle or the shape's
+	 * boundary).
 	 * <p>
 	 * Notably, the {@code points} argument defines the number of random point
 	 * attempts (or circle attempts), and not the number of circles in the final
@@ -137,7 +138,7 @@ public final class PGS_CirclePacking {
 	 * <p>
 	 * Circles in this packing do not overlap and are contained entirely within the
 	 * shape. However, not every circle is necessarily tangent to other circles (in
-	 * which case, such a circle will be tangent to a shape vertex).
+	 * which case, such a circle will be tangent to the shape's boundary).
 	 * 
 	 * @param shape             the shape from which to generate a circle packing
 	 * @param points            number of random points to generate (this is not the
@@ -161,7 +162,7 @@ public final class PGS_CirclePacking {
 	 * Generates a seeded random circle packing within the input shape. Circles are
 	 * created one-by-one by generating random points and calculating the maximum
 	 * possible radius for a circle at each point, ensuring it is tangent to its
-	 * nearest circle or shape vertex.
+	 * nearest circle or the shape's boundary.
 	 * <p>
 	 * The {@code points} parameter defines the number of random point attempts (or
 	 * circle attempts), but not the exact number of circles in the final packing
@@ -173,7 +174,7 @@ public final class PGS_CirclePacking {
 	 * <p>
 	 * The generated circles in the packing do not overlap and are contained
 	 * entirely within the shape. However, not every circle is necessarily tangent
-	 * to other circles; such circles will be tangent to a shape vertex.
+	 * to other circles; such circles will be tangent to the shape's boundary.
 	 * 
 	 * @param shape             the shape within which to generate the circle
 	 *                          packing
@@ -233,9 +234,10 @@ public final class PGS_CirclePacking {
 
 	/**
 	 * Generates a random circle packing of tangential circles with varying radii
-	 * that overlap the given shape. The method name references the packing
-	 * algorithm used (Front Chain Packing), rather than any particular
-	 * characteristic of the circle packing.
+	 * that lie entirely within the given shape. Circles that would cross the
+	 * boundary are shrunk to fit (to no less than <code>radiusMin</code>), or
+	 * discarded. The method name references the packing algorithm used (Front Chain
+	 * Packing), rather than any particular characteristic of the circle packing.
 	 * <p>
 	 * You can set <code>radiusMin</code> equal to <code>radiusMax</code> for a
 	 * packing of equal-sized circles using this approach.
@@ -252,9 +254,10 @@ public final class PGS_CirclePacking {
 
 	/**
 	 * Generates a random circle packing of tangential circles with varying radii
-	 * that overlap the given shape. The method name references the packing
-	 * algorithm used (Front Chain Packing), rather than any particular
-	 * characteristic of the circle packing.
+	 * that lie entirely within the given shape. Circles that would cross the
+	 * boundary are shrunk to fit (to no less than <code>radiusMin</code>), or
+	 * discarded. The method name references the packing algorithm used (Front Chain
+	 * Packing), rather than any particular characteristic of the circle packing.
 	 * <p>
 	 * You can set <code>radiusMin</code> equal to <code>radiusMax</code> for a
 	 * packing of equal-sized circles using this approach.

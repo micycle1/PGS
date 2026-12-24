@@ -16,8 +16,8 @@ import processing.core.PVector;
 /**
  * Softer tesselations.
  *
- * A Java implementation of the algorithm described in the paper "A Generative
- * Approach to Smooth Tessellations" (PNAS Nexus, 2024).
+ * A Java implementation of the algorithm described in the paper "Soft cells and
+ * the geometry of seashells" (PNAS Nexus, 2024).
  *
  * <p>
  * This class generates and renders smooth, curved tessellations using Bezier
