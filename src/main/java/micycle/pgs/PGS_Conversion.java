@@ -113,6 +113,14 @@ import processing.core.PVector;
  * the conversion process from {@code PShape} to JTS {@code Geometry}.
  * Furthermore, any consecutive duplicate vertices are not preserved.
  * <p>
+ * <b>Transformed shapes:</b> {@link #fromPShape(PShape) fromPShape()} applies
+ * affine transformations set on a {@code PShape} (via {@code translate()},
+ * {@code rotate()}, etc.), but methods that read vertices or child shapes
+ * directly (such as {@link #toPVector(PShape) toPVector()},
+ * {@link #toGraph(PShape) toGraph()} and various mesh methods) ignore them. To
+ * apply transformations to the vertices beforehand, use
+ * {@code toPShape(fromPShape(shape))}.
+ * <p>
  * Two configurable boolean flags influence the conversion process:
  * {@link #PRESERVE_STYLE} (set to true by default), and
  * {@link #HANDLE_MULTICONTOUR} (set to false by default). Users are encouraged
@@ -1023,6 +1031,9 @@ public final class PGS_Conversion {
 	 * <p>
 	 * The resulting list contains all vertices from the input PShape in the order
 	 * they appear in the shape.
+	 * <p>
+	 * Affine transformations set on the shape are ignored (see
+	 * {@link PGS_Conversion}).
 	 * 
 	 * @param shape the PShape from which vertices are to be extracted
 	 * @return a list of PVector objects representing the vertices of the input
@@ -1053,6 +1064,9 @@ public final class PGS_Conversion {
 	 * <p>
 	 * The edge weights in the graph are set to the length (euclidean distance) of
 	 * the corresponding geometric edge in the shape.
+	 * <p>
+	 * Affine transformations set on the shape are ignored (see
+	 * {@link PGS_Conversion}).
 	 * 
 	 * @param shape the PShape to convert into a graph. LINES and polygonal shapes
 	 *              are accepted (and GROUP shapes thereof).
