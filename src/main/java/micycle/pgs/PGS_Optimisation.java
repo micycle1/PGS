@@ -530,9 +530,13 @@ public final class PGS_Optimisation {
 	 *                       correspond to a pixel distance). 0.001 to 0.01
 	 *                       recommended. Higher values are a looser (yet quicker)
 	 *                       fit.
+	 * @throws IllegalArgumentException if the shape's vertices all lie on a line
 	 */
 	public static PShape minimumBoundingEllipse(PShape shape, double errorTolerance) {
 		final Geometry hull = fromPShape(shape).convexHull();
+		if (hull.getDimension() < 2) {
+			throw new IllegalArgumentException("Shape has no area: its vertices all lie on a line.");
+		}
 		final Coordinate[] coords = hull.getCoordinates();
 
 		double[][] points = new double[coords.length][2];
@@ -548,10 +552,10 @@ public final class PGS_Optimisation {
 		ellipse.setFill(true);
 		ellipse.setFill(Colors.WHITE);
 		ellipse.beginShape(PConstants.POLYGON);
-		for (double[] eEoord : eEoords) {
-			ellipse.vertex((float) eEoord[0], (float) eEoord[1]);
+		for (int i = 0; i < eEoords.length - 1; i++) { // last coordinate repeats the first
+			ellipse.vertex((float) eEoords[i][0], (float) eEoords[i][1]);
 		}
-		ellipse.endShape();
+		ellipse.endShape(PConstants.CLOSE);
 
 		return ellipse;
 	}

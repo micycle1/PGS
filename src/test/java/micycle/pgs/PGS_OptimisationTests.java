@@ -1,10 +1,18 @@
 package micycle.pgs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
+import java.util.Random;
+
 import org.junit.jupiter.api.Test;
+import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.Geometry;
+import org.locationtech.jts.geom.GeometryFactory;
+
+import micycle.pgs.commons.MinimumBoundingEllipse;
 
 import processing.core.PShape;
 import processing.core.PVector;
@@ -75,8 +83,52 @@ class PGS_OptimisationTests {
 			}
 			PShape sorted = PGS_Optimisation.hilbertSortFaces(mesh);
 			assertEquals(n, sorted.getChildCount());
-			assertEquals(n, java.util.Arrays.stream(sorted.getChildren()).map(PShape::getName).distinct().count());
+			assertEquals(n, Arrays.stream(sorted.getChildren()).map(PShape::getName).distinct().count());
 		}
 	}
 
+	@Test
+	void testMinimumBoundingEllipseEncloses() {
+		// rounding used to turn some ellipses into circles that missed the points
+		final Random r = new Random(7);
+		for (int k = 0; k < 200; k++) {
+			final double a = 200, b = 20 + r.nextDouble() * 170, theta = r.nextDouble() * Math.PI;
+			final Coordinate[] c = new Coordinate[40];
+			for (int i = 0; i < c.length; i++) {
+				final double t = Math.PI * 2 * (i + r.nextDouble() * 0.5) / c.length;
+				final double x = a * Math.cos(t), y = b * Math.sin(t);
+				c[i] = new Coordinate(500 + x * Math.cos(theta) - y * Math.sin(theta), 500 + x * Math.sin(theta) + y * Math.cos(theta));
+			}
+			final Geometry hull = new GeometryFactory().createMultiPointFromCoords(c).convexHull();
+			final double tolerance = k % 2 == 0 ? 0.001 : 0.01;
+			final PShape ellipse = PGS_Optimisation.minimumBoundingEllipse(PGS_Conversion.toPShape(hull), tolerance);
+
+			assertTrue(ellipse.isClosed());
+			final Geometry g = PGS_Conversion.fromPShape(ellipse);
+			assertTrue(g.buffer(1e-3).covers(hull));
+			final double area = Math.PI * a * b;
+			assertEquals(area, g.getArea(), area * 0.05);
+		}
+	}
+
+	@Test
+	void testMinimumBoundingEllipseCollinear() {
+		final PShape line = PGS_Conversion.fromPVector(new PVector(0, 0), new PVector(100, 100));
+		assertThrows(IllegalArgumentException.class, () -> PGS_Optimisation.minimumBoundingEllipse(line, 0.001));
+	}
+
+	@Test
+	void testMinimumBoundingEllipseMatrix() {
+		final double[][] points = { { 0, 0 }, { 300, 40 }, { 260, 160 }, { 20, 90 }, { 0, 0 } };
+		final MinimumBoundingEllipse e = new MinimumBoundingEllipse(points, 0.001);
+		final double[][] m = e.getMatrix();
+		final double[] c = e.getCenter();
+		assertEquals(m[0][1], m[1][0], 1e-12);
+		double max = 0;
+		for (double[] p : points) {
+			final double x = p[0] - c[0], y = p[1] - c[1];
+			max = Math.max(max, m[0][0] * x * x + 2 * m[0][1] * x * y + m[1][1] * y * y);
+		}
+		assertEquals(1, max, 1e-9); // furthest point lies on the ellipse
+	}
 }
