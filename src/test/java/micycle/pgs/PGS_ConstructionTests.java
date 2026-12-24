@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.locationtech.jts.geom.Polygon;
 
 import processing.core.PShape;
 
@@ -123,7 +124,7 @@ class PGS_ConstructionTests {
 		for (double[] p : params) {
 			PShape s = PGS_Construction.createSuperShape(500, 500, 200, p[0], p[1], p[2], p[3]);
 			var g = PGS_Conversion.fromPShape(s);
-			assertTrue(g instanceof org.locationtech.jts.geom.Polygon, "not a polygon: " + g.getGeometryType());
+			assertTrue(g instanceof Polygon, "not a polygon: " + g.getGeometryType());
 			assertTrue(g.isValid());
 			assertTrue(g.getArea() > 0);
 			double maxR = 0;

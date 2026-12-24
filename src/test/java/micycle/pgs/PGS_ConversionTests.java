@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Shape;
+import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 import org.locationtech.jts.geom.Coordinate;
@@ -922,7 +923,7 @@ class PGS_ConversionTests {
 		}
 		m.rotate(0.3f);
 		PVector expected = m.mult(corner, null);
-		double distance = java.util.Arrays.stream(fromPShape(shape).getCoordinates()).mapToDouble(c -> c.distance(new Coordinate(expected.x, expected.y))).min()
+		double distance = Arrays.stream(fromPShape(shape).getCoordinates()).mapToDouble(c -> c.distance(new Coordinate(expected.x, expected.y))).min()
 				.getAsDouble();
 		assertEquals(0, distance, 1e-3);
 	}

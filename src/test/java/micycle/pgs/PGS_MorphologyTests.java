@@ -18,6 +18,7 @@ import org.locationtech.jts.geom.MultiPolygon;
 import org.locationtech.jts.geom.Polygon;
 
 import micycle.pgs.commons.DiscreteCurveEvolution.DCETerminationCallback;
+import micycle.pgs.commons.GaussianLineSmoothing;
 import processing.core.PConstants;
 import processing.core.PGraphics;
 import processing.core.PShape;
@@ -239,7 +240,7 @@ class PGS_MorphologyTests {
 			cs[i] = new Coordinate(500 + 200 * Math.cos(i * Math.PI / 50), 500 + 150 * Math.sin(i * Math.PI / 50));
 		}
 		cs[100] = cs[0];
-		var smoothed = micycle.pgs.commons.GaussianLineSmoothing.get(GF.createLineString(cs), 10);
+		var smoothed = GaussianLineSmoothing.get(GF.createLineString(cs), 10);
 		assertTrue(smoothed.isClosed());
 		assertTrue(smoothed.getNumPoints() > 4);
 

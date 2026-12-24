@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.Polygon;
 import org.locationtech.jts.noding.BasicSegmentString;
 import org.locationtech.jts.noding.SegmentString;
 
@@ -122,7 +124,7 @@ class PGS_ProcessingTests {
 	void testConvexPartitionWithCollinearVertices() {
 		// a 12-ray star whose every edge has an exactly collinear midpoint; these used
 		// to make the Keil-Snoeyink solution recovery fail
-		final org.locationtech.jts.geom.GeometryFactory gf = new org.locationtech.jts.geom.GeometryFactory();
+		final GeometryFactory gf = new GeometryFactory();
 		final int rays = 12;
 		final Coordinate[] corners = new Coordinate[rays * 2];
 		for (int i = 0; i < corners.length; i++) {
@@ -137,7 +139,7 @@ class PGS_ProcessingTests {
 			ring[2 * i + 1] = new Coordinate((a.x + b.x) / 2, (a.y + b.y) / 2); // exact: even coordinates
 		}
 		ring[ring.length - 1] = ring[0].copy();
-		final org.locationtech.jts.geom.Polygon star = gf.createPolygon(ring);
+		final Polygon star = gf.createPolygon(ring);
 		assertTrue(star.isValid());
 
 		final PShape parts = PGS_Processing.convexPartition(PGS_Conversion.toPShape(star));
