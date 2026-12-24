@@ -23,6 +23,7 @@ import processing.core.PConstants;
 import processing.core.PGraphics;
 import processing.core.PShape;
 import processing.core.PVector;
+import processing.core.PMatrix2D;
 
 class PGS_ConversionTests {
 
@@ -874,6 +875,56 @@ class PGS_ConversionTests {
 		PShape group = PGS_Conversion.flatten(PGS_Construction.createRect(0, 0, 10, 20, 0), PGS_Construction.createRect(10, 0, 10, 20, 0));
 		group.translate(100.26f, 50.74f);
 		assertEnvelope(fromPShape(PGS_Conversion.roundVertexCoords(group)), 100, 51, 120, 71);
+	}
+
+	@Test
+	void testFromPShapeNestedGroupTransform() {
+		PShape inner = PGS_Conversion.flatten(PGS_Construction.createRect(0, 0, 10, 10, 0), PGS_Construction.createRect(10, 0, 10, 10, 0));
+		inner.translate(1000, 500);
+		PShape outer = new PShape(PConstants.GROUP);
+		outer.addChild(inner);
+		outer.addChild(PGS_Construction.createRect(50, 0, 10, 10, 0));
+
+		Geometry g = fromPShape(outer);
+		assertEquals(3, g.getNumGeometries());
+		assertEnvelope(g, 50, 0, 1020, 510);
+
+		outer.translate(-50, 7); // applied on top of the inner transform
+		assertEnvelope(fromPShape(outer), 0, 7, 970, 517);
+	}
+
+	@Test
+	void testFromPShapeDeeplyNestedTransforms() {
+		// every level has its own transform (which don't commute)
+		PShape shape = PGS_Construction.createRect(0, 0, 10, 20, 0);
+		shape.rotate(0.3f);
+		for (int i = 1; i <= 3; i++) {
+			PShape group = new PShape(PConstants.GROUP);
+			group.addChild(shape);
+			group.addChild(PGS_Construction.createRect(30 * i, 0, 5, 5, 0));
+			group.scale(1.5f, 0.5f);
+			group.rotate(0.4f * i);
+			group.translate(10 * i, -20);
+			shape = group;
+		}
+
+		PShape baked = PGS_Conversion.copy(shape);
+		PGS_Conversion.bakeTransform(baked); // no transforms remain
+		assertTrue(fromPShape(baked).equalsExact(fromPShape(shape), 1e-3));
+
+		// innermost rect, by applying each transform to one of its corners by hand
+		PVector corner = new PVector(10, 20);
+		PMatrix2D m = new PMatrix2D();
+		for (int i = 3; i >= 1; i--) {
+			m.scale(1.5f, 0.5f);
+			m.rotate(0.4f * i);
+			m.translate(10 * i, -20);
+		}
+		m.rotate(0.3f);
+		PVector expected = m.mult(corner, null);
+		double distance = java.util.Arrays.stream(fromPShape(shape).getCoordinates()).mapToDouble(c -> c.distance(new Coordinate(expected.x, expected.y))).min()
+				.getAsDouble();
+		assertEquals(0, distance, 1e-3);
 	}
 
 }

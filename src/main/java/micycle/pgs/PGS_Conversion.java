@@ -455,9 +455,7 @@ public final class PGS_Conversion {
 
 		switch (shape.getFamily()) {
 			case PConstants.GROUP :
-				final List<PShape> flatChildren = getChildren(shape);
-				List<Geometry> geoChildren = flatChildren.stream().map(PGS_Conversion::fromPShape).collect(Collectors.toList());
-				g = GEOM_FACTORY.buildGeometry(geoChildren);
+				g = GEOM_FACTORY.buildGeometry(fromGroupChildren(shape));
 				break;
 			case PShape.GEOMETRY :
 			case PShape.PATH :
@@ -482,19 +480,57 @@ public final class PGS_Conversion {
 		 * Finally, apply PShape's affine transformations, if present, to geometry
 		 * vertices (which are not applied to its vertices directly).
 		 */
+		final AffineTransformation t = getTransform(shape);
+		return t.isIdentity() ? g : t.transform(g);
+	}
+
+	/**
+	 * Converts all the non-GROUP descendants of a GROUP shape, applying the
+	 * transformations of any nested groups they lie in (but not that of the given
+	 * shape itself). The order is the same as {@link #getChildren(PShape)
+	 * getChildren()}.
+	 */
+	private static List<Geometry> fromGroupChildren(PShape shape) {
+		final List<Geometry> geometries = new ArrayList<>();
+		final ArrayDeque<PShape> groups = new ArrayDeque<>();
+		final ArrayDeque<AffineTransformation> transforms = new ArrayDeque<>(); // parallel to groups
+		groups.add(shape);
+		transforms.add(new AffineTransformation());
+
+		while (!groups.isEmpty()) {
+			final PShape group = groups.pop();
+			final AffineTransformation t = transforms.pop();
+			for (int i = 0; i < group.getChildCount(); i++) {
+				final PShape child = group.getChild(i);
+				if (child.getFamily() == GROUP) {
+					groups.add(child);
+					transforms.add(getTransform(child).compose(t)); // child's own transform is applied first
+				} else {
+					final Geometry g = fromPShape(child);
+					geometries.add(t.isIdentity() ? g : t.transform(g));
+				}
+			}
+		}
+		return geometries;
+	}
+
+	/**
+	 * Gets the affine transformation of a shape (excluding those of its parents).
+	 * This is the identity if the shape hasn't been transformed, or has a 3D matrix
+	 * (which isn't supported).
+	 */
+	private static AffineTransformation getTransform(PShape shape) {
 		try {
 			final PMatrix matrix = (PMatrix) MATRIX_FIELD.get(shape);
 			if (matrix != null) { // is null if no affine transformations have been applied to shape
 				final float[] affine = matrix.get(null);
 				if (affine.length == 6) { // process 2D shape matrix only
-					AffineTransformation t = new AffineTransformation(affine[0], affine[1], affine[2], affine[3], affine[4], affine[5]);
-					return t.transform(g);
+					return new AffineTransformation(affine[0], affine[1], affine[2], affine[3], affine[4], affine[5]);
 				}
 			}
 		} catch (Exception e) {
 		}
-
-		return g;
+		return new AffineTransformation();
 	}
 
 	/**
