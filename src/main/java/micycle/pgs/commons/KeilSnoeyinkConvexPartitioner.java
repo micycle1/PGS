@@ -273,6 +273,10 @@ public final class KeilSnoeyinkConvexPartitioner {
 							if (chosen.b != t.b) {
 								pd2.removeFirst();
 							} else {
+								// Keep only this pair: the child is read from its other end if j is
+								// reflex (a bug in the original C++, giving non-convex pieces).
+								pd2.clear();
+								pd2.addFirst(t.a, t.b);
 								break;
 							}
 						}

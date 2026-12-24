@@ -151,6 +151,22 @@ class PGS_ProcessingTests {
 	}
 
 	@Test
+	void testConvexPartitionPiecesAreConvex() {
+		// solution recovery used to pick the wrong one of several equal-cost diagonals
+		final PShape shape = PGS_Conversion.fromPVector(new PVector(720, 840), new PVector(500, 920), new PVector(460, 920), new PVector(220, 500),
+				new PVector(420, 400), new PVector(400, 340), new PVector(640, 380), new PVector(980, 400), new PVector(820, 460), new PVector(720, 840));
+
+		final PShape parts = PGS_Processing.convexPartition(shape);
+		assertEquals(3, parts.getChildCount());
+		double area = 0;
+		for (PShape p : parts.getChildren()) {
+			assertTrue(PGS_ShapePredicates.isConvex(p));
+			area += PGS_ShapePredicates.area(p);
+		}
+		assertEquals(PGS_ShapePredicates.area(shape), area, 1e-3);
+	}
+
+	@Test
 	void testSegmentsOnExteriorOpenPathNoWrap() {
 		// open L-shaped path: length 150; start (0,0) and end (100,50) far apart
 		final PShape path = PGS_Conversion.fromPVector(new PVector(0, 0), new PVector(100, 0), new PVector(100, 50));

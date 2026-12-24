@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `PGS_Optimisation.centroidSortFaces()` and `hilbertSortFaces()` no longer drop faces that share the same center.
 * `PGS_CirclePacking.repulsionPack()` no longer returns an empty packing when the minimum and maximum radii are equal.
 * `PGS_Optimisation.maximumInscribedAARectangle()` no longer returns an undersized rectangle for shapes with a vertical left edge (including most circles).
+* `PGS_Processing.convexPartition()` no longer returns some non-convex pieces.
 
 ## **2.2** *(2026-04-06)*
 
