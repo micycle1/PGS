@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `PGS_Conversion.fromPShape()` now converts `ARC` primitives to the correct region, and respects their arc mode (`PIE`, `CHORD`, `OPEN`).
 * `PGS_Conversion.copy()` now works on primitive shapes, and on `POINTS`, `LINES` and other non-polygon shapes. It also now keeps affine transformations and the structure of nested groups.
 * `PGS_Optimisation.centroidSortFaces()` and `hilbertSortFaces()` no longer drop faces that share the same center.
+* `PGS_CirclePacking.repulsionPack()` no longer returns an empty packing when the minimum and maximum radii are equal.
 
 ## **2.2** *(2026-04-06)*
 

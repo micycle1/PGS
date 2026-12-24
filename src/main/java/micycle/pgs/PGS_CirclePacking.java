@@ -499,10 +499,10 @@ public final class PGS_CirclePacking {
 		/*
 		 * Average area is not a simple mean since circle area is quadratic with regards
 		 * to radius. The actual average area of circles with radii a...b is an integral
-		 * of: pi*r^2 dr from r=a to b.
+		 * of: pi*r^2 dr from r=a to b, divided by (b-a). This is factorised to avoid
+		 * dividing by zero when a=b.
 		 */
-		double avgCircleArea = ((rMaxA * rMaxA * rMaxA) - (rMinA * rMinA * rMinA));
-		avgCircleArea *= (Math.PI / (3 * (rMaxA - rMinA)));
+		double avgCircleArea = (Math.PI / 3) * (rMaxA * rMaxA + rMaxA * rMinA + rMinA * rMinA);
 		int n = (int) (totalArea / avgCircleArea);
 
 		List<PVector> points = PGS_PointSet.poissonN(e.getMinX() + rMaxA, e.getMinY() + rMaxA, e.getMaxX() - rMaxA, e.getMaxY() - rMaxA, n, seed);
