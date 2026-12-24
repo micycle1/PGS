@@ -8,7 +8,7 @@ import static processing.core.PConstants.GROUP;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -1122,13 +1122,15 @@ public final class PGS_Optimisation {
 	 * @since 1.3.0
 	 */
 	public static PShape hilbertSortFaces(PShape mesh) {
-		Map<PVector, PShape> map = new HashMap<>(mesh.getChildCount());
+		// key by reference, since different faces can have equal centroids
+		final Map<PVector, PShape> map = new IdentityHashMap<>(mesh.getChildCount());
+		final List<PVector> points = new ArrayList<>(mesh.getChildCount());
 		PGS_Conversion.getChildren(mesh).forEach(child -> {
 			PVector centroid = PGS_ShapePredicates.centroid(child);
+			points.add(centroid);
 			map.put(centroid, child);
 		});
 
-		List<PVector> points = new ArrayList<>(map.keySet());
 		return PGS_Conversion.flatten(PGS_PointSet.hilbertSort(points).stream().map(map::get).collect(Collectors.toList()));
 	}
 
@@ -1154,30 +1156,30 @@ public final class PGS_Optimisation {
 
 	/**
 	 * Returns a new, flattened PShape containing the child faces of {@code mesh}
-	 * sorted by the x and then y coordinates of their centroids.
+	 * sorted by the x and then y coordinates of their centers (specifically, the
+	 * center of each face's bounding box).
 	 * <p>
 	 * This is commonly used for ordering the faces of a mesh spatially in a
-	 * grid-like manner, first by increasing x-coordinate of the face centroids, and
-	 * breaking ties using y-coordinate.
+	 * grid-like manner, first by increasing x-coordinate of the face centers, and
+	 * breaking ties using y-coordinate. Faces having the same center retain their
+	 * relative order.
 	 * </p>
 	 *
 	 * @param mesh a mesh-like GROUP {@link PShape} whose children (faces) will be
-	 *             sorted by centroid
+	 *             sorted by center
 	 * @return a new, flattened {@code PShape} whose faces are sorted by the
-	 *         centroids’ x and y coordinates
+	 *         centers’ x and y coordinates
 	 * @since 2.1
 	 */
 	public static PShape centroidSortFaces(PShape mesh) {
-		Map<PVector, PShape> map = new HashMap<>(mesh.getChildCount());
+		// key by face, since different faces can share the same center
+		final Map<PShape, PVector> centers = new IdentityHashMap<>(mesh.getChildCount());
+		final List<PShape> faces = new ArrayList<>(PGS_Conversion.getChildren(mesh));
+		faces.forEach(face -> centers.put(face, PGS_ShapePredicates.boundsCenter(face)));
 
-		PGS_Conversion.getChildren(mesh).forEach(child -> {
-			PVector centroid = PGS_ShapePredicates.boundsCenter(child);
-			map.put(centroid, child);
-		});
-
-		List<PVector> centroids = new ArrayList<>(map.keySet());
-
-		centroids.sort((p1, p2) -> {
+		faces.sort((a, b) -> {
+			final PVector p1 = centers.get(a);
+			final PVector p2 = centers.get(b);
 			if (p1.x != p2.x) {
 				return Float.compare(p1.x, p2.x);
 			} else {
@@ -1185,8 +1187,7 @@ public final class PGS_Optimisation {
 			}
 		});
 
-		List<PShape> sortedShapes = centroids.stream().map(map::get).toList();
-		return PGS_Conversion.flatten(sortedShapes);
+		return PGS_Conversion.flatten(faces);
 	}
 
 	/**

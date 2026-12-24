@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.locationtech.jts.geom.Geometry;
 
 import processing.core.PShape;
+import processing.core.PVector;
 
 class PGS_OptimisationTests {
 
@@ -26,4 +27,31 @@ class PGS_OptimisationTests {
 		assertTrue(circle.contains(PGS_Conversion.fromPShape(negative)));
 		assertTrue(PGS_ShapePredicates.area(negative) > 0);
 	}
+	@Test
+	void testCentroidSortFacesKeepsAllFaces() {
+		// two halves of a square share a bounding box centre
+		PShape a = PGS_Conversion.fromPVector(new PVector(0, 0), new PVector(100, 0), new PVector(0, 100), new PVector(0, 0));
+		PShape b = PGS_Conversion.fromPVector(new PVector(100, 0), new PVector(100, 100), new PVector(0, 100), new PVector(100, 0));
+		PShape left = PGS_Construction.createRect(-50, 0, 10, 10, 0);
+		PShape sorted = PGS_Optimisation.centroidSortFaces(PGS_Conversion.flatten(a, b, left));
+		assertEquals(3, sorted.getChildCount());
+		assertEquals(10000 + 100, PGS_ShapePredicates.area(sorted), 1e-3);
+		assertEquals(100, PGS_ShapePredicates.area(sorted.getChild(0)), 1e-3); // leftmost first
+	}
+
+	@Test
+	void testHilbertSortFacesKeepsAllFaces() {
+		// pairs of identical faces share a centroid
+		for (int n : new int[] { 3, 40 }) { // hilbertSort() doesn't sort fewer than 24 points
+			PShape mesh = new PShape(PShape.GROUP);
+			for (int i = 0; i < n; i++) {
+				mesh.addChild(PGS_Construction.createRect((i / 2) * 50, 0, 20, 20, 0));
+				mesh.getChild(i).setName("" + i);
+			}
+			PShape sorted = PGS_Optimisation.hilbertSortFaces(mesh);
+			assertEquals(n, sorted.getChildCount());
+			assertEquals(n, java.util.Arrays.stream(sorted.getChildren()).map(PShape::getName).distinct().count());
+		}
+	}
+
 }
