@@ -27,7 +27,7 @@ import org.locationtech.jts.operation.polygonize.Polygonizer;
 import org.locationtech.jts.operation.union.UnaryUnionOp;
 import org.locationtech.jts.util.GeometricShapeFactory;
 
-import com.github.micycle1.geoblitz.DiskUnion;
+import com.github.micycle1.geoblitz.CircleUnion;
 
 import micycle.pgs.commons.FastOverlapRegions;
 import micycle.pgs.commons.Nullable;
@@ -115,8 +115,8 @@ public final class PGS_ShapeBoolean {
 	 * @param mesh A mesh-like GROUP shape that will be intersected with the
 	 *             polygonal area.
 	 * @param area A polygonal shape with which the mesh will be intersected.
-	 * @return A GROUP shape where each child shape represents the union of one mesh
-	 *         face with the area.
+	 * @return A GROUP shape where each child shape represents the intersection of
+	 *         one mesh face with the area.
 	 * @since 1.3.0
 	 */
 	public static PShape intersectMesh(final PShape mesh, final PShape area) {
@@ -231,7 +231,7 @@ public final class PGS_ShapeBoolean {
 	 */
 	public static PShape unionCircles(Collection<PVector> circles) {
 		var disks = circles.stream().map(c -> PGS.coordFromPVector(c)).toList();
-		var union = DiskUnion.union(disks, PGS_Conversion.BEZIER_SAMPLE_DISTANCE);
+		var union = CircleUnion.union(disks, PGS_Conversion.BEZIER_SAMPLE_DISTANCE);
 
 		return toPShape(union);
 	}
@@ -250,8 +250,8 @@ public final class PGS_ShapeBoolean {
 	 * @param b The second input geometry as a {@link PShape}, or {@code null} to
 	 *          use only {@code a}'s linework.
 	 * @return A new {@link PShape} representing the polygonal faces created by the
-	 *         union of the input geometries' linework. Returns {@code null} if the
-	 *         input geometries do not produce any valid polygonal faces.
+	 *         union of the input geometries' linework. Returns an empty shape if
+	 *         the input geometries do not produce any valid polygonal faces.
 	 * @since 2.1
 	 */
 	public static PShape unionLines(PShape a, @Nullable PShape b) {
@@ -277,7 +277,7 @@ public final class PGS_ShapeBoolean {
 	 * @param shapes Zero or more {@link PShape} instances whose linework will be
 	 *               unioned. May be empty.
 	 * @return A new {@link PShape} representing polygonal faces created by the
-	 *         union of the provided shapes' linework, or {@code null} if no valid
+	 *         union of the provided shapes' linework, or an empty shape if no valid
 	 *         polygonal faces resulted.
 	 * @since 2.1
 	 */
@@ -298,7 +298,7 @@ public final class PGS_ShapeBoolean {
 	 *               {@code null} elements which will be ignored. The collection
 	 *               itself should not be {@code null}.
 	 * @return A new {@link PShape} representing the polygonal faces created by the
-	 *         union of the provided shapes' linework, or {@code null} if no valid
+	 *         union of the provided shapes' linework, or an empty shape if no valid
 	 *         polygonal faces were produced.
 	 * @since 2.1
 	 */
@@ -324,26 +324,68 @@ public final class PGS_ShapeBoolean {
 	}
 
 	/**
+	 * Merges a collection of mesh faces into a single shape representing the
+	 * outline of the whole mesh.
+	 * <p>
+	 * The faces should form a <i>coverage</i>: they don't overlap, and wherever two
+	 * faces touch they share the same edges, with matching vertices (as produced by
+	 * a triangulation, Voronoi diagram or any of the tilings in
+	 * {@link PGS_Tiling}). Under that assumption the faces can be merged by simply
+	 * discarding shared edges, which is much faster than a general-purpose union.
+	 * If the coverage union throws an error, the method falls back to a slower
+	 * general union. Note that overlapping faces or mismatched edges do not
+	 * generally cause an error; in such cases the faces may be left unmerged and
+	 * the output may be invalid. Use {@link #union(PShape...) union()} for inputs
+	 * that don't form a coverage.
+	 * <p>
+	 * Holes in the mesh (regions enclosed by faces but not covered by any face)
+	 * are kept as holes in the output. Faces that don't touch the rest of the
+	 * mesh produce separate polygons, in which case the result is a GROUP shape
+	 * with one child per connected component.
+	 * <p>
+	 * If the collection contains a single face, that face is returned as-is (not
+	 * a copy).
+	 *
+	 * @param faces collection of polygonal faces comprising a mesh; faces should
+	 *              not overlap, and adjacent faces should share edges exactly
+	 * @return a polygon representing the outline of the mesh (including any holes),
+	 *         or a GROUP of polygons if the mesh has several disconnected parts
 	 * @see #unionMesh(PShape)
-	 * @param faces collection of faces comprising a mesh
-	 * @return A single PShape representing the boundary of the mesh.
 	 */
 	public static PShape unionMesh(final Collection<PShape> faces) {
 		return unionMesh(PGS_Conversion.flatten(faces));
 	}
 
 	/**
-	 * Merges a mesh-like PShape (i.e., a GROUP PShape whose children represent
-	 * faces with shared edges) into a single shape that denotes the boundary of the
-	 * entire mesh. This method is specifically optimized for meshes and
-	 * significantly outperforms other methods of unioning the mesh faces.
+	 * Merges a mesh (a GROUP shape whose children are its faces) into a single
+	 * shape representing the outline of the whole mesh.
 	 * <p>
-	 * The mesh can contain holes and these will be correctly processed and
-	 * reflected in the final output.
+	 * The faces should form a <i>coverage</i>: they don't overlap, and wherever two
+	 * faces touch they share the same edges, with matching vertices (as produced by
+	 * a triangulation, Voronoi diagram or any of the tilings in
+	 * {@link PGS_Tiling}). Under that assumption the faces can be merged by simply
+	 * discarding shared edges, which is much faster than a general-purpose union.
+	 * If the coverage union throws an error, the method falls back to a slower
+	 * general union. Note that overlapping faces or mismatched edges do not
+	 * generally cause an error; in such cases the faces may be left unmerged and
+	 * the output may be invalid. Use {@link #union(PShape...) union()} for inputs
+	 * that don't form a coverage.
+	 * <p>
+	 * Holes in the mesh (regions enclosed by faces but not covered by any face)
+	 * are kept as holes in the output. Faces that don't touch the rest of the
+	 * mesh produce separate polygons, in which case the result is a GROUP shape
+	 * with one child per connected component.
+	 * <p>
+	 * If {@code mesh} has exactly one child, that child is returned as-is (not a
+	 * copy). If {@code mesh} is not a GROUP shape, or has no children, it is
+	 * returned unchanged.
 	 *
-	 * @param mesh A GROUP PShape, where each child shape forms part of a mesh,
-	 *             meaning they join or overlap at edges.
-	 * @return A single PShape representing the boundary of the mesh.
+	 * @param mesh a GROUP shape whose children are the polygonal faces of a mesh;
+	 *             faces should not overlap, and adjacent faces should share edges
+	 *             exactly
+	 * @return a polygon representing the outline of the mesh (including any holes),
+	 *         or a GROUP of polygons if the mesh has several disconnected parts
+	 * @see #unionMesh(Collection)
 	 * @since 1.2.0
 	 */
 	public static PShape unionMesh(final PShape mesh) {
@@ -452,12 +494,7 @@ public final class PGS_ShapeBoolean {
 	 * @see #subtract(PShape, PShape)
 	 */
 	public static PShape simpleSubtract(PShape shell, PShape holes) {
-		List<PShape> children = PGS_Conversion.getChildren(holes);
-		List<List<PVector>> holez;
-		if (holes.getChildCount() == 0) {
-			children.add(holes);
-		}
-		holez = children.stream().map(PGS_Conversion::toPVector).collect(Collectors.toList());
+		final List<List<PVector>> holez = PGS_Processing.forEachShape(holes, PGS_Conversion::toPVector);
 
 		return PGS_Conversion.fromContours(PGS_Conversion.toPVector(shell), holez);
 	}
@@ -479,7 +516,7 @@ public final class PGS_ShapeBoolean {
 	 * shape.
 	 *
 	 * @param mesh A GROUP PShape that represents a mesh-like shape.
-	 * @param area A polygonal PShape from which the mesh shape is subtracted.
+	 * @param area A polygonal PShape to subtract from the mesh.
 	 * @return A GROUP PShape, where each child shape is the result of the area
 	 *         being subtracted from a single mesh face.
 	 * @since 1.3.0

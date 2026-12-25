@@ -43,23 +43,17 @@ class PGS_VoronoiTests {
 
 	@Test
 	void testAdditivelyWeightedVoronoi() {
-		assertValidVoronoi(PGS_Voronoi::additivelyWeightedVoronoi, true);
+		assertValidVoronoi(PGS_Voronoi::additivelyWeightedVoronoi);
 	}
 
 	@Test
 	void testMultiplicativelyWeightedVoronoi() {
-		assertValidVoronoi(PGS_Voronoi::multiplicativelyWeightedVoronoi, true);
+		assertValidVoronoi(PGS_Voronoi::multiplicativelyWeightedVoronoi);
 	}
 
 	private void assertValidVoronoi(BiFunction<Collection<PVector>, double[], PShape> op) {
 		PShape vd = op.apply(sites, bounds);
 		assertTrue(PGS_ShapePredicates.isConformingMesh(vd));
-		assertEquals(N, vd.getChildCount());
-	}
-
-	private void assertValidVoronoi(TriFunction<Collection<PVector>, double[], Boolean, PShape> op, boolean flag) {
-		PShape vd = op.apply(sites, bounds, flag);
-		assertTrue(PGS_ShapePredicates.isConformingMesh(vd), "Voronoi output is non-conforming");
 		assertEquals(N, vd.getChildCount());
 	}
 

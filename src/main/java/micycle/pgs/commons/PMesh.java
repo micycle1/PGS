@@ -139,8 +139,8 @@ public class PMesh {
 	 * Performs one pass of weighted laplacian smoothing on the mesh.
 	 * <p>
 	 * This slightly more complex approximation of the Laplacian uses weights
-	 * proportional to the inverse distance between the vertices, such that a vertex
-	 * is "pulled" more towards its farther-away neighbours.
+	 * proportional to the distance between the vertices, such that a vertex is
+	 * "pulled" more towards its farther-away neighbours.
 	 * 
 	 * @param excludeBoundaryVertices a boolean value indicating whether or not to
 	 *                                exclude the boundary vertices from being
@@ -328,13 +328,14 @@ public class PMesh {
 	}
 
 	/**
-	 * Smoothes the mesh until the maximum displacement between the original and
-	 * smoothed vertices is less than or equal to the specified threshold value.
+	 * Smoothes the mesh repeatedly, until the average displacement of its vertices
+	 * during a smoothing pass is less than or equal to the specified threshold
+	 * value.
 	 * 
 	 * @param preservePerimeter a boolean value indicating whether or not to
 	 *                          preserve the perimeter of the mesh during smoothing
-	 * @param maxDisplacement   the maximum allowable average displacement between
-	 *                          the original and smoothed vertices.
+	 * @param minDisplacement   the average vertex displacement (per pass) at which
+	 *                          to stop smoothing
 	 */
 	int relax(final boolean preservePerimeter, double minDisplacement) {
 		minDisplacement = Double.max(minDisplacement, 1e-9);

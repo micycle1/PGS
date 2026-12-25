@@ -18,8 +18,9 @@ import org.jgrapht.util.CollectionUtil;
  * <p>
  * The algorithm searches for a proper coloring by minimizing the number of
  * conflicting edges (adjacent vertices with the same color). It targets a
- * 4-coloring first; if unsuccessful within the generation limit, it repairs the
- * best found assignment into a proper coloring using up to 5 colors.
+ * 4-coloring first; if unsuccessful within the generation limit, it runs a new
+ * search targeting 5 colors. If that also fails, the returned coloring is
+ * empty.
  *
  * <p>
  * Approach (concise):
@@ -41,8 +42,8 @@ import org.jgrapht.util.CollectionUtil;
  * minima.</li>
  * <li>Precomputation: integer vertex IDs and neighbor arrays for fast inner
  * loops.</li>
- * <li>Termination: success when fitness = 0 or after maxGenerations; fallback
- * repair guarantees a proper coloring.</li>
+ * <li>Termination: success when fitness = 0 or after maxGenerations; a proper
+ * coloring is not guaranteed.</li>
  * </ul>
  *
  * @param <V> graph vertex type

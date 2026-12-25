@@ -530,4 +530,11 @@ class PGS_ShapePredicatesTests {
 		assertFalse(PGS_ShapePredicates.isConformingMesh(mesh));
 	}
 
+	@Test
+	void testMedianIsNotMean() {
+		PShape shape = PGS_Conversion.fromPVector(new PVector(0, 0), new PVector(1, 0), new PVector(2, 0), new PVector(3, 0), new PVector(100, 100));
+		PVector median = PGS_ShapePredicates.median(shape);
+		assertTrue(median.x < 4 && median.y < 1); // unlike the mean (21.2, 20)
+	}
+
 }

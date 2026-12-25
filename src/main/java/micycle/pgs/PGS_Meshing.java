@@ -170,9 +170,10 @@ public class PGS_Meshing {
 	 * greedy sparse spanner applied to a triangulation.
 	 * 
 	 * @param triangulation     a triangulation mesh
-	 * @param k                 the order of the spanner. Should be at least 1.
-	 *                          Higher numbers collapse more edges resulting in
-	 *                          larger faces, until a single face remains
+	 * @param k                 the order of the spanner. Should be at least 2
+	 *                          (smaller values are treated as 2). Higher numbers
+	 *                          collapse more edges resulting in larger faces, until
+	 *                          a single face remains
 	 * @param preservePerimeter whether to retain/preserve edges on the perimeter
 	 *                          even if they should be removed according to the
 	 *                          spanner condition
@@ -308,7 +309,7 @@ public class PGS_Meshing {
 	 * {@link #edgeCollapseQuadrangulation(IIncrementalTin, boolean)
 	 * <code>edgeCollapseQuadrangulation()</code>} on the same input.
 	 * 
-	 * @param triangulation     a triangulation mesh
+	 * @param tin               a triangulation mesh
 	 * @param preservePerimeter whether to preserve the perimeter of the input
 	 *                          triangulation; when true, retains edges that lie on
 	 *                          the perimeter of the triangulation mesh that would
@@ -476,7 +477,7 @@ public class PGS_Meshing {
 	public static PShape nodeNonMesh(PShape shape) {
 		final List<SegmentString> segmentStrings = new ArrayList<>(shape.getChildCount() * 3);
 
-		for (PShape face : shape.getChildren()) {
+		PGS_Processing.apply(shape, face -> {
 			for (int i = 0; i < face.getVertexCount(); i++) {
 				final PVector a = face.getVertex(i);
 				final PVector b = face.getVertex((i + 1) % face.getVertexCount());
@@ -484,7 +485,7 @@ public class PGS_Meshing {
 					segmentStrings.add(PGS.createSegmentString(a, b));
 				}
 			}
-		}
+		});
 		return PGS.polygonizeSegments(segmentStrings, true);
 //		return PGS.polygonizeSegments(SegmentStringUtil.extractSegmentStrings(fromPShape(shape)), true);
 	}
@@ -649,7 +650,7 @@ public class PGS_Meshing {
 	 * @since 1.4.0
 	 */
 	public static PShape simplifyMesh(PShape mesh, double tolerance, boolean preservePerimeter) {
-		Geometry[] geometries = PGS_Conversion.getChildren(mesh).stream().map(s -> PGS_Conversion.fromPShape(s)).toArray(Geometry[]::new);
+		Geometry[] geometries = PGS_Processing.forEachShape(mesh, PGS_Conversion::fromPShape).toArray(Geometry[]::new);
 		CoverageSimplifier simplifier = new CoverageSimplifier(geometries);
 		Geometry[] output;
 		if (preservePerimeter) {
@@ -844,8 +845,8 @@ public class PGS_Meshing {
 	 * </li>
 	 * <li>Polygonisation:
 	 * <ul>
-	 * <li>Builds faces from the snapped linework and returns a flattened shape
-	 * containing faces, cut edges, and dangles.</li>
+	 * <li>If {@code polygonise} is true, builds faces from the snapped linework and
+	 * returns a flattened shape containing faces, cut edges, and dangles.</li>
 	 * </ul>
 	 * </li>
 	 * </ul>
@@ -856,17 +857,20 @@ public class PGS_Meshing {
 	 * </p>
 	 * <p>
 	 * For cleaning breaks between faces (gaps, overlaps, slivers, misaligned shared
-	 * edges) in an existing coverage, use {@link #fixBreaks(PShape, double, double)
+	 * edges) in an existing coverage, use {@link #fixBreaks(PShape, double)
 	 * fixBreaks()}.
 	 * </p>
 	 *
-	 * @param coverage  input coverage as a {@link PShape}; may include polygons and
-	 *                  broken boundary lines
-	 * @param tolerance maximum distance within which endpoints may be
-	 *                  clustered/snapped
+	 * @param coverage   input coverage as a {@link PShape}; may include polygons
+	 *                   and broken boundary lines
+	 * @param tolerance  maximum distance within which endpoints may be
+	 *                   clustered/snapped
+	 * @param polygonise whether to build faces from the snapped linework. If false,
+	 *                   the polygonisation step is skipped and the snapped input is
+	 *                   returned
 	 * @return a flattened {@link PShape} containing polygonal faces, and any
 	 *         remaining linework
-	 * @see #fixBreaks(PShape, double, double)
+	 * @see #fixBreaks(PShape, double)
 	 * @since 2.2
 	 */
 	@SuppressWarnings("unchecked")
@@ -919,7 +923,7 @@ public class PGS_Meshing {
 	 * @see #fixBrokenFaces(PShape, double)
 	 */
 	public static PShape fixBreaks(PShape coverage, double maxGapWidth) {
-		var geoms = PGS_Conversion.getChildren(coverage).stream().map(f -> fromPShape(f)).filter(q -> q != null).toList();
+		var geoms = PGS_Processing.forEachShape(coverage, PGS_Conversion::fromPShape);
 
 		var clean = fixBreaks(geoms, maxGapWidth);
 
@@ -937,7 +941,8 @@ public class PGS_Meshing {
 		cleaner.setGapMaximumWidth(maxGapWidth);
 		cleaner.clean();
 
-		return Arrays.asList(cleaner.getResult());
+		// ring start vertices vary between calls, so normalise for repeatable output
+		return Arrays.stream(cleaner.getResult()).map(Geometry::norm).toList();
 	}
 
 	/**
@@ -945,12 +950,13 @@ public class PGS_Meshing {
 	 * can be used to identify small gaps between faces that are meant to form a
 	 * valid mesh.
 	 * 
-	 * @param mesh mesh-like GROUP whose faces may have small gaps between them
+	 * @param faultyMesh mesh-like GROUP whose faces may have small gaps between
+	 *                   them
 	 * @since 2.0
-	 * @see #fixBreaks(PShape, double, double)
+	 * @see #fixBreaks(PShape, double)
 	 */
 	public static PShape findBreaks(PShape faultyMesh) {
-		Geometry[] geoms = PGS_Conversion.getChildren(faultyMesh).stream().map(f -> fromPShape(f)).filter(q -> q != null).toArray(Geometry[]::new);
+		Geometry[] geoms = PGS_Processing.forEachShape(faultyMesh, PGS_Conversion::fromPShape).toArray(Geometry[]::new);
 		var invalids = CoverageValidator.validate(geoms);
 		return PGS_Conversion.toPShape(Arrays.stream(invalids).filter(q -> q != null).toList());
 	}
@@ -997,11 +1003,11 @@ public class PGS_Meshing {
 
 	/**
 	 * Merges all faces in the given mesh that are smaller than a specified area
-	 * threshold into their larger neighbors, and repeats this process until no face
-	 * remains below the threshold.
+	 * threshold into their smallest adjacent face, and repeats this process until
+	 * no face remains below the threshold.
 	 * <p>
 	 * Holes in the original mesh are preserved; only small faces are absorbed into
-	 * adjacent larger faces.
+	 * adjacent faces.
 	 *
 	 * @param mesh          a PShape of type GROUP representing the input mesh. May
 	 *                      contain holes, which will be carried through.
@@ -1023,8 +1029,9 @@ public class PGS_Meshing {
 	 * faces.
 	 * <p>
 	 * If the input mesh has more faces than {@code remainingFaces}, the smallest
-	 * faces are iteratively merged into their larger neighbors until the total face
-	 * count is ≤ {@code remainingFaces}. Holes in the mesh are preserved.
+	 * faces are iteratively merged into their smallest adjacent face until the
+	 * total face count is ≤ {@code remainingFaces}. Holes in the mesh are
+	 * preserved.
 	 *
 	 * @param mesh           a PShape of type GROUP representing the input mesh. May
 	 *                       contain holes, which will be carried through.
@@ -1077,10 +1084,7 @@ public class PGS_Meshing {
 	 */
 	private static PShape applyOriginalStyling(final PShape newMesh, final PShape oldMesh) {
 		final PShapeData data = new PShapeData(oldMesh.getChildCount() > 0 ? oldMesh.getChild(0) : oldMesh); // note use first child
-		for (int i = 0; i < newMesh.getChildCount(); i++) {
-			data.applyTo(newMesh.getChild(i));
-		}
-		return newMesh;
+		return PGS_Processing.apply(newMesh, data::applyTo); // NOTE newMesh isn't a GROUP if it has a single face
 	}
 
 	private static PShape triToPShape(SimpleTriangle t) {

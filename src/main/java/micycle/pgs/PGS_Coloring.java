@@ -151,7 +151,8 @@ public final class PGS_Coloring {
 	 * <p>
 	 * This method mutates the fill colour of the input {@code meshShape} by setting
 	 * the fill of each child face {@link PShape}. If the computed number of
-	 * required colors exceeds the palette length.
+	 * required colors exceeds the palette length, a warning is printed and the
+	 * palette colors are reused, in which case adjacent faces may share a color.
 	 *
 	 * @param meshShape    a GROUP {@link PShape} whose children constitute the
 	 *                     faces of a <b>conforming</b> mesh

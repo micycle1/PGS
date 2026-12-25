@@ -169,6 +169,26 @@ class PGS_ShapeBooleanTests {
 		assertTrue(combined.getChildCount() == 0);
 	}
 
+	@Test
+	void testSimpleSubtractSingleHole() {
+		PShape shell = createSquare(0, 0, 100);
+		PShape hole = createSquare(20, 20, 30);
+
+		// the hole should be subtracted once, whether or not it's within a GROUP
+		for (PShape holes : List.of(hole, PGS_Conversion.fromChildren(List.of(hole)))) {
+			PShape result = PGS_ShapeBoolean.simpleSubtract(shell, holes);
+			assertEquals(1, PGS_ShapePredicates.holes(result));
+			assertEquals(9100, PGS_ShapePredicates.area(result), 1e-6);
+		}
+	}
+
+	@Test
+	void testSimpleSubtractNoHoles() {
+		PShape result = PGS_ShapeBoolean.simpleSubtract(createSquare(0, 0, 100), new PShape(PConstants.GROUP));
+		assertEquals(0, PGS_ShapePredicates.holes(result));
+		assertEquals(10000, PGS_ShapePredicates.area(result), 1e-6);
+	}
+
 	private static PShape createSquare(float x, float y, float size) {
 		PShape s = new PShape(PShape.GEOMETRY);
 		s.beginShape();
@@ -187,6 +207,18 @@ class PGS_ShapeBooleanTests {
 		s.vertex(x2, y2);
 		s.endShape();
 		return s;
+	}
+
+	@Test
+	void testOverlapRegionsTouchingInputs() {
+		// a and b share an edge, so the a∩b overlay is a line, not a polygon
+		PShape a = createSquare(0, 0, 100);
+		PShape b = createSquare(100, 0, 100);
+		PShape c = createSquare(50, 50, 100);
+		PShape merged = PGS_ShapeBoolean.overlapRegions(List.of(a, b, c), true);
+		assertEquals(5000, PGS_ShapePredicates.area(merged), 1e-6);
+		PShape pairwise = PGS_ShapeBoolean.overlapRegions(List.of(a, b, c), false);
+		assertEquals(5000, PGS_ShapePredicates.area(pairwise), 1e-6);
 	}
 
 }

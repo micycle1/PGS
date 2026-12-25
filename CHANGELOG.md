@@ -5,6 +5,53 @@ All notable changes to PGS will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are *YYYY-MM-DD*.
 
+## **2.3** *(2026-xx-xx)*
+
+### Added
+* `fillPack()` to `PGS_CirclePacking`. Fills gaps in an existing circle packing using the Largest Empty Circle (LEC) algorithm, seeded with the existing circles as constraints.
+* `noiseFieldDivision()` to `PGS_Tiling`. Divides the plane into organic, marbled regions by recursively splitting it along curves that follow a simplex-noise direction field.
+* `gilbertTessellation()` to `PGS_Tiling`. Generates a Gilbert tessellation (random crack network), with options for crack arm count, growth speed variation and crack curvature.
+* `substrateDivision()` to `PGS_Tiling`. Divides the plane into polygonal faces by growing cracks one at a time, each branching off an existing crack.
+* `kerf()` to `PGS_Contour`. Generates interlocked spiral (meander) cut lines across a polygon mesh, used to make rigid sheet material flexible.
+* `maximumInscribedEllipse()` to `PGS_Optimisation`. Finds the largest area ellipse, of any orientation and aspect ratio, contained within a polygon.
+* `visibilityPoint()` to `PGS_Optimisation`. Finds an interior viewpoint from which approximately a given proportion of a shape is visible.
+* `flowContours()` to `PGS_Contour`. Fills a shape with bendy, nested contour lines that follow its structural flow (medial axis), with control over line spacing, curviness, line orientation and flow direction.
+* `spectralNoise()` to `PGS_PointSet`. Generates a tileable pattern of exactly `n` points having blue, pink or red noise characteristics.
+
+### Changes
+* Reimplemented `PGS_CirclePacking.frontChainPack()` to pack circles directly within the shape boundary, rather than packing the bounding envelope and filtering.
+* Reimplemented `PGS_Voronoi.additivelyWeightedVoronoi()`. About 10x faster than before. The `forceConforming` argument has been removed, as it's no longer necessary.
+* Reimplemented `PGS_Morphology.minkSum()` and `minkDifference()`. Both methods are 2–200x faster on concave inputs.
+* Reimplemented `PGS_Optimisation.maximumInscribedRectangle()`. Now 5x+ faster.
+* Improved the `PGS_Contour.centerLine()` path heuristic. Straightness is now measured as the ratio of a path's end-to-end distance to its length.
+* Reimplemented `PGS_Polygonisation.minArea()` and `maxArea()`. 50x+ faster on large inputs, having identical output.
+
+### Fixed
+* `PGS_Morphology.smoothGaussian()` no longer throws an exception on closed lines that are not rings (such as closed contour or merged lines).
+* `PGS_Contour.medialAxis()` no longer throws an exception on shapes like rectangles, and no longer returns an empty result for shapes with cocircular vertices (such as ellipses and densely sampled circles).
+* `PGS_ShapeBoolean.overlapRegions()` no longer throws an exception when inputs share boundary runs or touch at points.
+* `PGS_Contour.distanceTree()` no longer throws an exception on a disconnected mesh; vertices that cannot be reached from the source are omitted.
+* `PGS_Optimisation.maximumInscribedAARectangle()` no longer throws on shapes with negative coordinates.
+* `PGS_Construction.createSuperShape()` now returns a closed polygon (previously an open path), and its outermost point now lies at exactly `radius`.
+* `PGS_Morphology.interpolate()` now returns a polygon (previously a closed line). It also accepts closed lines as input.
+* `PGS_Morphology.minkSum()` and `minkDifference()` now use the second shape as given. Previously they reflected it through the origin, and treated a concave second shape as its convex hull.
+* `PGS_Morphology.fieldWarp()` now warps the last vertex of closed shapes (previously it snapped it onto the first vertex), so warped meshes keep shared vertices together.
+* `PGS_PointSet.weightedMedian()` and `PGS_ShapePredicates.median()` now return the geometric median. Previously they returned the mean.
+* `PGS_Processing.pointsOnExterior()` and `generateRandomGridPoints()` now return points having `z=0` (previously `NaN`, which broke `PVector.dist()` and `equals()`).
+* `PGS_Conversion.fromPShape()` now converts `ARC` primitives to the correct region, and respects their arc mode (`PIE`, `CHORD`, `OPEN`).
+* `PGS_Conversion.fromPShape()` now applies the affine transformations of nested groups (previously only those of the outermost group and the individual shapes).
+* `PGS_Conversion.copy()` now works on primitive shapes, and on `POINTS`, `LINES` and other non-polygon shapes. It also now keeps affine transformations and the structure of nested groups.
+* `PGS_Conversion.roundVertexCoords()`, and `PGS_Morphology.fieldWarp()` with `densify=false`, no longer discard a shape's affine transformations.
+* `PGS_Optimisation.centroidSortFaces()` and `hilbertSortFaces()` no longer drop faces that share the same center.
+* `PGS_CirclePacking.repulsionPack()` no longer returns an empty packing when the minimum and maximum radii are equal.
+* `PGS_Optimisation.maximumInscribedAARectangle()` no longer returns an undersized rectangle for shapes with a vertical left edge (including most circles).
+* `PGS_Processing.convexPartition()` no longer returns some non-convex pieces.
+* `PGS_Optimisation.minimumBoundingEllipse()` now always encloses the shape (previously it sometimes returned a circle that missed part of it), and returns a closed polygon rather than an open path.
+* `PGS_ShapeBoolean.simpleSubtract()` no longer subtracts the hole twice when given a single (non-GROUP) hole, which produced an invalid polygon.
+* `PGS_Meshing.nodeNonMesh()` no longer throws an exception on non-GROUP shapes, and no longer ignores shapes within nested groups.
+* `PGS_Meshing.simplifyMesh()`, `stochasticMerge()` and `areaMerge()` now preserve styling when the output is a single face.
+* `PGS_Meshing.fixBreaks()` now returns identical output for identical input (previously the starting vertex of each face could vary between calls).
+
 ## **2.2** *(2026-04-06)*
 
 ### Added

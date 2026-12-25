@@ -22,7 +22,8 @@ import org.locationtech.jts.geom.PrecisionModel;
  * the dynamic-programming algorithm originally exposed as ConvexPartition_OPT
  * in the polypartition library. The algorithm minimizes the number of added
  * diagonals (hence the number of convex pieces) and reconstructs an optimal
- * partition of the input.
+ * partition of the input. Holes are first bridged using a greedy method, so for
+ * polygons with holes the partition is valid but not necessarily minimal.
  * <p>
  * Complexity: worst-case O(n^3) time.
  * </p>
@@ -40,7 +41,8 @@ public final class KeilSnoeyinkConvexPartitioner {
 	 * <p>
 	 * This is the public entry point for the Keil &amp; Snoeyink
 	 * dynamic-programming partition. Holes in the input polygon are bridged to
-	 * produce simple polygons prior to the DP on each simple polygon.
+	 * produce simple polygons prior to the DP on each simple polygon; in this case
+	 * the result is not necessarily optimal.
 	 * </p>
 	 *
 	 * @param input non-null Polygon (may contain holes)
@@ -73,6 +75,7 @@ public final class KeilSnoeyinkConvexPartitioner {
 			}
 
 			pts = ensureCCW(pts);
+			pts = removeCollinear(pts);
 
 			if (isConvexWeakly(pts)) {
 				out.add(toJTSPolygon(pts, gf, pm));
@@ -270,6 +273,10 @@ public final class KeilSnoeyinkConvexPartitioner {
 							if (chosen.b != t.b) {
 								pd2.removeFirst();
 							} else {
+								// Keep only this pair: the child is read from its other end if j is
+								// reflex (a bug in the original C++, giving non-convex pieces).
+								pd2.clear();
+								pd2.addFirst(t.a, t.b);
 								break;
 							}
 						}
@@ -884,6 +891,30 @@ public final class KeilSnoeyinkConvexPartitioner {
 			out.remove(out.size() - 1);
 		}
 		return List.copyOf(out);
+	}
+
+	/**
+	 * Removes vertices lying strictly between their neighbours on a straight line.
+	 * The DP classifies every vertex as convex or reflex; a collinear vertex is
+	 * neither, and its presence can make solution recovery fail. Back-tracking
+	 * (spike) vertices, such as those from hole bridges, are kept.
+	 */
+	private static List<Coordinate> removeCollinear(List<Coordinate> pts) {
+		final List<Coordinate> out = new ArrayList<>(pts);
+		boolean changed = true;
+		while (changed && out.size() > 3) {
+			changed = false;
+			for (int i = 0; i < out.size() && out.size() > 3; i++) {
+				final Coordinate p = out.get((i + out.size() - 1) % out.size());
+				final Coordinate q = out.get(i);
+				final Coordinate r = out.get((i + 1) % out.size());
+				if (Orientation.index(p, q, r) == Orientation.COLLINEAR && (q.x - p.x) * (r.x - q.x) + (q.y - p.y) * (r.y - q.y) > 0) {
+					out.remove(i--);
+					changed = true;
+				}
+			}
+		}
+		return out;
 	}
 
 	private static List<Coordinate> ensureCCW(List<Coordinate> pts) {

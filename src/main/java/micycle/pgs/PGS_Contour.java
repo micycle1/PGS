@@ -6,7 +6,9 @@ import static micycle.pgs.PGS_Conversion.toPShape;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -20,6 +22,7 @@ import org.jgrapht.graph.SimpleGraph;
 import org.locationtech.jts.algorithm.Angle;
 import org.locationtech.jts.dissolve.LineDissolver;
 import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.CoordinateArrays;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.LineString;
@@ -49,14 +52,15 @@ import com.github.micycle1.geoblitz.SegmentVoronoiIndex;
 import com.github.micycle1.geoblitz.YStripesPointInAreaLocator;
 import com.github.micycle1.grassfire4j.Grassfire;
 import com.github.micycle1.grassfire4j.model.Model.Skeleton;
-import com.google.common.collect.Lists;
 
 import micycle.medialAxis.MedialAxis;
 import micycle.medialAxis.MedialAxis.MedialDisk;
 import micycle.pgs.PGS.LinearRingIterator;
 import micycle.pgs.color.ColorUtils;
 import micycle.pgs.color.Colors;
+import micycle.pgs.commons.FlowContours;
 import micycle.pgs.commons.MarchingSquares;
+import micycle.pgs.commons.MeanderKerf;
 import micycle.pgs.commons.PEdge;
 import net.jafama.FastMath;
 import processing.core.PConstants;
@@ -97,6 +101,11 @@ public final class PGS_Contour {
 	 * <p>
 	 * The method employs three parameters to prune (simplify) the resulting medial
 	 * axis according to distinct features.
+	 * <p>
+	 * The medial axis is computed from the vertices of the shape alone, so shapes
+	 * with sparse vertices (such as rectangles) should be densified beforehand (see
+	 * {@link PGS_Processing#densify(PShape, double) densify()}). Otherwise the
+	 * result may be empty, or lie partly outside the shape.
 	 *
 	 * @param shape             The PShape to calculate the medial axis for.
 	 * @param axialThreshold    A value in the range of 0 to 1 that determines the
@@ -122,16 +131,78 @@ public final class PGS_Contour {
 	public static PShape medialAxis(PShape shape, double axialThreshold, double distanceThreshold, double areaThreshold) {
 		final Geometry g = fromPShape(shape);
 		final MedialAxis m = new MedialAxis(g);
-		var medialEdges = m.getPrunedEdges(axialThreshold, distanceThreshold, areaThreshold);
-		var medialSegments = medialEdges.stream().map(e -> {
-			var head = e.head.position;
-			var tail = e.tail.position;
-			if (head.equals2D(tail)) {
-				return null;
-			}
-			return new PEdge(head.x, head.y, tail.x, tail.y);
-		}).filter(Objects::nonNull).toList();
+		var medialSegments = prunedMedialSegments(m, axialThreshold, distanceThreshold, areaThreshold);
 		return PGS_SegmentSet.dissolve(medialSegments);
+	}
+
+	/**
+	 * Prunes a medial axis tree, as {@code MedialAxis.getPrunedEdges()} does, and
+	 * returns the surviving edges as non-degenerate segments.
+	 * <p>
+	 * This tolerates degenerate trees that make the library method fail: adjacent
+	 * disks sharing a centre (cocircular vertices, common on circles, ellipses and
+	 * other regular shapes) have a 0/0 = NaN axial gradient, which would otherwise
+	 * make the whole axis be pruned; and trees whose disks all share the root's
+	 * centre (e.g. a rectangle) have no furthest node, which would otherwise throw
+	 * a NullPointerException.
+	 */
+	private static List<PEdge> prunedMedialSegments(MedialAxis m, double axialThreshold, double distanceThreshold, double areaThreshold) {
+		final MedialDisk root = m.getRoot();
+		if (root == null) {
+			return List.of();
+		}
+
+		// Gather the statistics used to map the thresholds, ignoring NaN gradients.
+		double minAxial = Double.POSITIVE_INFINITY;
+		double maxAxial = Double.NEGATIVE_INFINITY;
+		double maxDistance = 0;
+		final java.util.ArrayDeque<MedialDisk> stack = new java.util.ArrayDeque<>();
+		stack.add(root);
+		while (!stack.isEmpty()) {
+			final MedialDisk d = stack.pop();
+			for (MedialDisk c : d.children) {
+				if (Double.isFinite(c.axialGradient)) {
+					minAxial = Math.min(minAxial, c.axialGradient);
+					maxAxial = Math.max(maxAxial, c.axialGradient);
+				}
+				maxDistance = Math.max(maxDistance, c.distance);
+				stack.add(c);
+			}
+		}
+		if (minAxial > maxAxial) { // no finite gradients
+			minAxial = 0;
+			maxAxial = 0;
+		}
+
+		double a = Math.min(1, Math.max(0, axialThreshold));
+		a = a * a * a; // make 0...1 more linear
+		final double mappedAxial = minAxial + (maxAxial - minAxial) * a;
+
+		final double mappedDistance = maxDistance * (1 - Math.min(1, Math.max(0, distanceThreshold)));
+
+		m.calcFeatureArea();
+		double ar = Math.min(1, Math.max(0, areaThreshold));
+		ar = ar * ar * ar; // make 0...1 more linear
+		final double mappedArea = ar * root.featureArea;
+
+		final List<PEdge> out = new ArrayList<>();
+		stack.add(root);
+		while (!stack.isEmpty()) {
+			final MedialDisk live = stack.pop();
+			for (MedialDisk child : live.children) {
+				// a NaN gradient (zero-length edge) never prunes on its own
+				final boolean axialOk = !(child.axialGradient < mappedAxial);
+				if (axialOk && child.distance <= mappedDistance && child.featureArea >= mappedArea) {
+					stack.add(child);
+					final var head = live.position;
+					final var tail = child.position;
+					if (!head.equals2D(tail)) {
+						out.add(new PEdge(head.x, head.y, tail.x, tail.y));
+					}
+				}
+			}
+		}
+		return out;
 	}
 
 	/**
@@ -308,8 +379,8 @@ public final class PGS_Contour {
 	 * and a given "high point". Isolines represent the "elevation", or euclidean
 	 * distance, between a location in the shape and the "high point".
 	 * <p>
-	 * Assigns each point feature a number equal to the distance between geometry's
-	 * centroid and the point.
+	 * Assigns each vertex a number equal to the distance between it and
+	 * <code>highPoint</code>.
 	 *
 	 * @param shape           the bounds in which to draw isolines
 	 * @param highPoint       position of "high" point within the shape
@@ -385,9 +456,11 @@ public final class PGS_Contour {
 	 * @param points    Collection of PVectors representing sample locations. The
 	 *                  <code>z</code> coordinate of each PVector defines the
 	 *                  elevation at that point.
-	 * @param intervals The number of contour levels (isolines) to generate between
-	 *                  the minimum and maximum Z values in the input points. Must
-	 *                  be greater than zero.
+	 * @param intervals The number of contour levels to generate. Levels are equally
+	 *                  spaced starting at (and including) the minimum Z value, but
+	 *                  excluding the maximum. The level at the minimum itself is
+	 *                  usually degenerate, so there is generally one fewer visible
+	 *                  level than this. Must be greater than zero.
 	 * @param smoothing The amount of smoothing to apply to the generated isolines.
 	 *                  The smoothing algorithm and valid range depend on
 	 *                  implementation.
@@ -430,7 +503,9 @@ public final class PGS_Contour {
 	 *                             isolines (e.g. a value of 1 will generate
 	 *                             isolines at each 1 unit of height)
 	 * @param isolineMin           minimum value represented by isolines
-	 * @param isolineMax           maximum value represented by isolines
+	 * @param isolineMax           upper limit of values represented by isolines
+	 *                             (exclusive; no isoline is generated at this value
+	 *                             itself)
 	 * @return a map of {isoline -> height of the isoline}
 	 */
 	public static Map<PShape, Float> isolines(Collection<PVector> points, double intervalValueSpacing, double isolineMin, double isolineMax) {
@@ -449,7 +524,9 @@ public final class PGS_Contour {
 	 *                             isolines (e.g. a value of 1 will generate
 	 *                             isolines at each 1 unit of height)
 	 * @param isolineMin           minimum value represented by isolines
-	 * @param isolineMax           maximum value represented by isolines
+	 * @param isolineMax           upper limit of values represented by isolines
+	 *                             (exclusive; no isoline is generated at this value
+	 *                             itself)
 	 * @param smoothing            Number of contour smoothing passes to perform.
 	 *                             The best choice for this value depends on the
 	 *                             requirements of the application. Values in the
@@ -527,8 +604,10 @@ public final class PGS_Contour {
 	 *                        quality.
 	 * @param contourInterval The value step between successive contour lines.
 	 * @param valueFunction   Function that returns the value at {@code (x,y)}.
-	 * @return A map of isoline shapes to their corresponding contour (height)
-	 *         value.
+	 * @return A GROUP PShape whose children are the isolines (PATH shapes, open or
+	 *         closed), or the lone isoline PATH itself if only one is produced.
+	 *         Isolines are styled with a pink stroke of weight 4. Contour values
+	 *         are not attached to the output.
 	 * @since 2.2
 	 */
 	public static PShape isolinesFromFunction(double[] bounds, double sampleSpacing, double contourInterval, DoubleBinaryOperator valueFunction) {
@@ -557,8 +636,10 @@ public final class PGS_Contour {
 	 * @param valueFunction   Function that returns the value at {@code (x,y)}.
 	 * @param isolineMin      Minimum contour value (inclusive).
 	 * @param isolineMax      Maximum contour value (inclusive).
-	 * @return A map of isoline shapes to their corresponding contour (height)
-	 *         value.
+	 * @return A GROUP PShape whose children are the isolines (PATH shapes, open or
+	 *         closed), or the lone isoline PATH itself if only one is produced.
+	 *         Isolines are styled with a pink stroke of weight 4. Contour values
+	 *         are not attached to the output.
 	 * @since 2.2
 	 */
 	public static PShape isolinesFromFunction(double[] bounds, double sampleSpacing, double contourInterval, DoubleBinaryOperator valueFunction,
@@ -680,6 +761,57 @@ public final class PGS_Contour {
 	}
 
 	/**
+	 * Generates “flow” contours that fill the interior of a shape with bendy,
+	 * nested lines which follow the structural flow of the shape, connecting across
+	 * its narrow parts (rather than being cut off by them).
+	 * <p>
+	 * The contours are level sets of the distance to the shape's (pruned, smoothed)
+	 * medial axis — each line is equivalent to the outline of the union of
+	 * equal-radius discs centred along the skeleton. Since the underlying field is
+	 * a single distance function, contours emanating from different skeleton
+	 * branches merge seamlessly at forks and junctions, and never overlap one
+	 * another.
+	 *
+	 * @param shape     A polygonal shape (can contain holes).
+	 * @param spacing   Distance between adjacent contour lines (i.e. line density).
+	 *                  Should be ≥1.
+	 * @param curviness A normalised value in [0...1] controlling how strongly the
+	 *                  lines bow/bend as they cross the shape.
+	 * @param angle     The orientation of the contour lines relative to the flow
+	 *                  direction, in radians. 0 produces lines running parallel
+	 *                  with the flow (concentric bands around the skeleton);
+	 *                  {@code PI/2} produces lines running across the flow.
+	 * @param flowAngle The direction the flow sweeps from, in radians. The sweep
+	 *                  origin (“bullseye”) is placed on a circle just outside the
+	 *                  shape's envelope at this angle (0 = due east/+x,
+	 *                  {@code PI/2} = due south/+y in Processing's y-down
+	 *                  coordinates), and the wavefront travels over the shape from
+	 *                  there.
+	 * @return A GROUP PShape whose children are the contour lines, clipped to the
+	 *         shape interior.
+	 * @since 2.3
+	 * @see #distanceField(PShape, double)
+	 * @see #offsetCurvesInward(PShape, OffsetStyle, double)
+	 */
+	public static PShape flowContours(PShape shape, double spacing, double curviness, double angle, double flowAngle) {
+		final double s = Math.max(1, spacing);
+		final Geometry g = fromPShape(shape);
+
+		final List<Geometry> contours = FlowContours.flowContours(g, () -> {
+			PShape skeleton = medialAxis(shape, 0, 0, 0);
+			skeleton = PGS_Morphology.simplify(skeleton, s * 0.1);
+			return fromPShape(skeleton);
+		}, s, curviness, angle, flowAngle);
+
+		final PShape out = toPShape(contours);
+
+		PGS_Conversion.disableAllFill(out);
+		PGS_Conversion.setAllStrokeColor(out, Colors.PINK, 3, PConstants.ROUND);
+
+		return out;
+	}
+
+	/**
 	 * Generates vector contour lines representing a "contrast field" of a shape
 	 * with respect to a given reference point.
 	 * <p>
@@ -694,7 +826,6 @@ public final class PGS_Contour {
 	 *                  contours.
 	 * @param intervals The number of successive contour lines.
 	 * @param reference The reference point used for distance comparison.
-	 * @param seed      Random seed for Poisson-disc sampling of interior points.
 	 * @return A GROUP PShape where each child is a closed contour line or a contour
 	 *         segment, together forming the contrast field visualisation as a
 	 *         vector contour map.
@@ -768,7 +899,9 @@ public final class PGS_Contour {
 	 *                <p>
 	 * @return A PShape object representing the tree of shortest paths from the
 	 *         start point to all other vertices in the mesh. The paths are
-	 *         constrained by the mesh's edge connectivity.
+	 *         constrained by the mesh's edge connectivity. If the mesh is
+	 *         disconnected, vertices that cannot be reached from the start point
+	 *         are omitted.
 	 * @since 2.1
 	 */
 	public static PShape distanceTree(PShape mesh, PVector source, boolean flatten) {
@@ -778,16 +911,18 @@ public final class PGS_Contour {
 		final PVector sourceActual = PGS_Optimisation.closestPoint(g.vertexSet(), source);
 		var paths = spa.getPaths(sourceActual);
 
+		// vertices in other components of a disconnected mesh have no path (null)
+		var reachablePaths = g.vertexSet().stream().filter(v -> !v.equals(sourceActual)) // Exclude the source vertex
+				.map(paths::getPath).filter(Objects::nonNull).toList();
+
 		PShape out;
 		if (flatten) {
-			var edges = g.vertexSet().stream().filter(v -> !v.equals(sourceActual)) // Exclude the source vertex
-					.flatMap(v -> paths.getPath(v).getEdgeList().stream()) // Flatten the edge lists into a single stream
+			var edges = reachablePaths.stream().flatMap(p -> p.getEdgeList().stream()) // Flatten the edge lists into a single stream
 					.collect(Collectors.toSet()); // Collect the edges into a Set to remove duplicates
 			out = PGS_SegmentSet.toPShape(edges);
 		} else {
-			var pathLines = g.vertexSet().stream() //
-					.filter(v -> v != sourceActual) // Exclude the source vertex
-					.map(v -> PGS_Conversion.fromPVector(paths.getPath(v).getVertexList())).toList();
+			var pathLines = reachablePaths.stream() //
+					.map(p -> PGS_Conversion.fromPVector(p.getVertexList())).toList();
 			out = PGS_Conversion.flatten(pathLines);
 			PGS_Conversion.setAllStrokeColor(out, ColorUtils.setAlpha(Colors.PINK, 50), 4);
 		}
@@ -846,63 +981,99 @@ public final class PGS_Contour {
 	 * @since 1.4.0
 	 */
 	public static PShape centerLine(PShape shape, double straightnessWeighting, double smoothing) {
-		/*
-		 * For general polygons, the medial root always trifurcates into 3 distinct
-		 * paths/sub-trees. I assume the longest center line passes through the root, so
-		 * we know that one vertex (origin) of the longest line belongs to the one of
-		 * the paths and the other vertex (terminus) belongs to one of the two other
-		 * paths. So we look at the euclidean distance between pairs of leaf vertices,
-		 * where each leaf in the pair belongs to a distinct path, and select the pair
-		 * that maximises this distance to be the longest center line. One additional
-		 * factor is we multiply the euclidean distance by the angle the line makes with
-		 * the root node in order to promote paths that are straighter, even if they are
-		 * somewhat shorter.
-		 */
-		MedialAxis m = new MedialAxis(fromPShape(shape));
-
-		List<micycle.medialAxis.MedialAxis.Edge> longestPath = new ArrayList<>();
-		List<MedialDisk> subTree1 = m.getDescendants(m.getRoot().children.get(0)).stream().filter(d -> d.degree == 0).collect(Collectors.toList());
-		List<MedialDisk> subTree2 = m.getDescendants(m.getRoot().children.get(1)).stream().filter(d -> d.degree == 0).collect(Collectors.toList());
-		if (m.getRoot().children.size() == 2) {
-			// special case of elliptical (etc.) shapes
-			longestPath = new ArrayList<>(m.getEdges());
-		} else {
-			List<MedialDisk> subTree3 = m.getDescendants(m.getRoot().children.get(2)).stream().filter(d -> d.degree == 0).collect(Collectors.toList());
-
-			MedialDisk longestPathD1 = null;
-			MedialDisk longestPathD2 = null;
-
-			final List<List<MedialDisk>> diskPairs = new ArrayList<>();
-			diskPairs.addAll(Lists.cartesianProduct(subTree1, subTree2));
-			diskPairs.addAll(Lists.cartesianProduct(subTree1, subTree3));
-			diskPairs.addAll(Lists.cartesianProduct(subTree2, subTree3));
-
-			double maxWeight = Double.NEGATIVE_INFINITY;
-			for (List<MedialDisk> diskPair : diskPairs) {
-				final MedialDisk d1 = diskPair.get(0);
-				final MedialDisk d2 = diskPair.get(1);
-				double angle = Angle.angleBetween(d1.position, m.getRoot().position, d2.position);
-				// could also use euclid distanc between d1 and d2
-				angle = FastMath.pow(1 + angle, straightnessWeighting);
-				double pathweight = (d1.distance + d2.distance) * Math.max((angle - 1), 1);
-				if (pathweight > maxWeight) {
-					maxWeight = pathweight;
-					longestPathD1 = d1;
-					longestPathD2 = d2;
-				}
-			}
-
-			longestPath.addAll(m.getEdgesToRoot(longestPathD1));
-			longestPath.addAll(m.getEdgesToRoot(longestPathD2));
+		if (!Double.isFinite(straightnessWeighting) || straightnessWeighting < 0 || straightnessWeighting > 1) {
+			throw new IllegalArgumentException("straightnessWeighting must be in [0, 1]");
 		}
 
-		List<LineString> strings = longestPath.stream().map(e -> e.lineString).collect(Collectors.toList());
-		MultiLineString stringsGeometry = GEOM_FACTORY.createMultiLineString(GeometryFactory.toLineStringArray(strings));
-		PShape longestPathShape = toPShape(LineDissolver.dissolve(stringsGeometry));
-		longestPathShape = PGS_Morphology.simplify(longestPathShape, 1);
-		longestPathShape = PGS_Morphology.smoothGaussian(longestPathShape, smoothing);
+		MedialAxis m = new MedialAxis(fromPShape(shape));
+		MedialDisk root = m.getRoot();
 
-		return longestPathShape;
+		/*
+		 * Collect leaf disks for each independent root subtree. Supports an arbitrary
+		 * number of root children.
+		 */
+		List<List<MedialDisk>> subTrees = new ArrayList<>();
+
+		for (MedialDisk child : root.children) {
+			List<MedialDisk> leaves;
+			if (child.degree == 0) {
+				leaves = List.of(child);
+			} else {
+				leaves = m.getDescendants(child).stream().filter(d -> d.degree == 0).toList();
+			}
+			if (!leaves.isEmpty()) {
+				subTrees.add(leaves);
+			}
+		}
+
+		if (subTrees.size() < 2) {
+			throw new IllegalArgumentException("Medial axis has insufficient independent branches");
+		}
+
+		MedialDisk bestD1 = null;
+		MedialDisk bestD2 = null;
+
+		double bestScore = Double.NEGATIVE_INFINITY;
+
+		/*
+		 * Compare leaf pairs from distinct subtrees without constructing or storing
+		 * Cartesian products.
+		 */
+		for (int i = 0; i < subTrees.size(); i++) {
+			List<MedialDisk> treeA = subTrees.get(i);
+			for (int j = i + 1; j < subTrees.size(); j++) {
+				List<MedialDisk> treeB = subTrees.get(j);
+				for (MedialDisk d1 : treeA) {
+					for (MedialDisk d2 : treeB) {
+						double length = d1.distance + d2.distance;
+
+						if (length <= 0) {
+							continue;
+						}
+
+						/*
+						 * The score can never exceed length. Avoid further calculations for candidates
+						 * which cannot beat the current best.
+						 */
+						if (length <= bestScore) {
+							continue;
+						}
+
+						double score = length;
+
+						if (straightnessWeighting > 0) {
+							double chord = d1.position.distance(d2.position);
+							double straightness = Math.min(1.0, chord / length);
+							score *= FastMath.pow(straightness, 2.0 * straightnessWeighting);
+						}
+						if (score > bestScore) {
+							bestScore = score;
+							bestD1 = d1;
+							bestD2 = d2;
+						}
+					}
+				}
+			}
+		}
+
+		if (bestD1 == null) {
+			throw new IllegalStateException("No valid medial-axis path found");
+		}
+
+		List<micycle.medialAxis.MedialAxis.Edge> longestPath = new ArrayList<>();
+
+		longestPath.addAll(m.getEdgesToRoot(bestD1));
+		longestPath.addAll(m.getEdgesToRoot(bestD2));
+
+		List<LineString> strings = longestPath.stream().map(e -> e.lineString).toList();
+
+		MultiLineString stringsGeometry = GEOM_FACTORY.createMultiLineString(GeometryFactory.toLineStringArray(strings));
+
+		PShape centerLine = toPShape(LineDissolver.dissolve(stringsGeometry));
+
+		centerLine = PGS_Morphology.simplify(centerLine, 1);
+
+		return PGS_Morphology.smoothGaussian(centerLine, smoothing);
 	}
 
 	/**
@@ -969,6 +1140,46 @@ public final class PGS_Contour {
 	 */
 	public static PShape offsetCurvesOutward(PShape shape, OffsetStyle style, double spacing, final int curves) {
 		return offsetCurves(shape, style, spacing, curves, true);
+	}
+
+	/**
+	 * Generates an interlocked-spiral meander pattern for kerfing or relief cuts.
+	 * <p>
+	 * Kerfing uses cut lines to make rigid sheet material flexible. This method
+	 * implements the generalized 2D meander pattern of Zarrinmehr et al. (2017),
+	 * extending Ivanišević's original square-grid {@code [4,2]} pattern to
+	 * arbitrary polygonal meshes.
+	 * </p>
+	 * <p>
+	 * Each face is subdivided into quadrilaterals by connecting its centroid to
+	 * edge midpoints. Two interlocked, edge-parallel spiral branches are generated
+	 * per quadrilateral: one rooted at the original vertex and one at the face
+	 * centroid. Adjacent arms are separated by {@code spacing}; branches sharing a
+	 * root form spiral trees across the mesh.
+	 * </p>
+	 * <p>
+	 * Convex faces produce the intended result. Concave faces are supported via
+	 * triangulation, but consider preprocessing with
+	 * {@link PGS_Processing#convexPartition(PShape) convexPartition()}.
+	 * </p>
+	 *
+	 * @param mesh    a polygonal PShape or GROUP whose children are mesh faces
+	 * @param spacing perpendicular distance between adjacent cut lines; smaller
+	 *                values produce denser, more flexible patterns
+	 * @return a GROUP PShape of open PATH polylines, one per spiral branch. Each
+	 *         child's {@link PShape#getName() name} is its root type: {@code "0"}
+	 *         for a branch rooted at a face vertex, {@code "1"} for one rooted at a
+	 *         face centroid.
+	 * @since 2.3
+	 */
+	public static PShape kerf(final PShape mesh, final double spacing) {
+		// keep polygonal faces only
+		final List<Polygon> faces = PGS_Processing.forEachShape(mesh, face -> fromPShape(face) instanceof Polygon polygon ? polygon : null);
+
+		final var cuts = MeanderKerf.kerf(faces, spacing);
+
+		final PShape kerfs = PGS_Conversion.toPShape(cuts);
+		return PGS_Processing.applyWithIndex(kerfs, (i, child) -> child.setName(String.valueOf(cuts.getGeometryN(i).getUserData())));
 	}
 
 	/**
@@ -1082,16 +1293,6 @@ public final class PGS_Contour {
 		float edgeDist = (float) geomDist;
 		float pointDist = p.dist(x);
 		return Math.abs(edgeDist - pointDist); // Highlight where distances intersect
-	}
-
-	private static <T> void reverse(T[] a) {
-		// used in straightSkeleton()
-		int l = a.length;
-		for (int j = 0; j < l / 2; j++) {
-			T temp = a[j];
-			a[j] = a[l - j - 1];
-			a[l - j - 1] = temp;
-		}
 	}
 
 	private static LineString contourToLineString(Contour contour) {

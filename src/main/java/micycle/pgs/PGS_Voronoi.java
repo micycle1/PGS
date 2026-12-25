@@ -6,26 +6,22 @@ import static micycle.pgs.PGS.GEOM_FACTORY;
 
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-import org.locationtech.jts.coverage.CoverageSimplifier;
 import org.locationtech.jts.coverage.CoverageUnion;
 import org.locationtech.jts.densify.Densifier;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryCollection;
-import org.locationtech.jts.geom.LineString;
 import org.locationtech.jts.geom.Polygon;
 import org.locationtech.jts.geom.Polygonal;
 import org.locationtech.jts.geom.TopologyException;
 import org.locationtech.jts.geom.util.GeometryFixer;
-import org.locationtech.jts.operation.overlay.snap.GeometrySnapper;
 import org.locationtech.jts.operation.overlayng.OverlayNG;
 import org.locationtech.jts.operation.relateng.RelateNG;
 import org.tinfour.common.IQuadEdge;
@@ -36,16 +32,14 @@ import org.tinfour.voronoi.BoundedVoronoiDiagram;
 import org.tinfour.voronoi.ThiessenPolygon;
 
 import com.github.micycle1.geoblitz.HilbertParallelPolygonUnion;
+import com.github.micycle1.wevo4j.MwvdEngine;
 import com.github.quickhull3d.PowerDiagram2D;
 import com.github.quickhull3d.PowerDiagram2D.Rect;
 
 import micycle.pgs.color.Colors;
 import micycle.pgs.commons.AdditivelyWeightedVoronoi;
-import micycle.pgs.commons.DiscreteCurveEvolution;
-import micycle.pgs.commons.DiscreteCurveEvolution.DCETerminationCallback;
 import micycle.pgs.commons.FarthestPointVoronoi;
 import micycle.pgs.commons.ManhattanVoronoi;
-import micycle.pgs.commons.MultiplicativelyWeightedVoronoi;
 import micycle.pgs.commons.Nullable;
 import micycle.pgs.commons.PEdge;
 import processing.core.PShape;
@@ -229,9 +223,8 @@ public final class PGS_Voronoi {
 	 *                      Steiner points to be used as additional sites in the
 	 *                      diagram.
 	 * @param relaxations   the number of times to relax the diagram. 0 or greater.
-	 * @return a GROUP PShape, where each child shape is a Voronoi cell. The
-	 *         <code>.name</code> value of each cell is set to the integer index of
-	 *         its vertex site.
+	 * @return the raw {@link BoundedVoronoiDiagram} object, or null if the shape
+	 *         has fewer than 3 vertices
 	 * @see #innerVoronoi(Collection)
 	 */
 	public static BoundedVoronoiDiagram innerVoronoiRaw(final PShape shape, @Nullable final double[] bounds, @Nullable final Collection<PVector> steinerPoints,
@@ -278,7 +271,7 @@ public final class PGS_Voronoi {
 			List<Vertex> newSites = new ArrayList<>(vertices.size());
 			for (ThiessenPolygon p : v.getPolygons()) {
 				final Vertex newSite;
-				final PVector centroid = computeCentroid(p);
+				final PVector centroid = PGS.toPVector(computeCentroid(p));
 				if (p.getVertex().getIndex() == 0 || steinerPoints == null) {
 					PVector site = new PVector((float) p.getVertex().x, (float) p.getVertex().y);
 					site.add(PVector.sub(centroid, site).mult(1.5f)); // over-relax (1.5x)
@@ -371,10 +364,8 @@ public final class PGS_Voronoi {
 	 *                    iterations to perform on the Voronoi diagram. This process
 	 *                    can help make the cells more uniform in size and shape. A
 	 *                    value of 0 indicates no relaxation.
-	 * @return a {@link PShape} object representing the Voronoi diagram, where each
-	 *         child shape corresponds to a Voronoi cell associated with each input
-	 *         point. The PShape is of type GROUP, allowing for collective
-	 *         manipulation of the cells.
+	 * @return the raw {@link BoundedVoronoiDiagram} object, or null if there are
+	 *         fewer than 3 points
 	 * @since 2.0
 	 * @see #innerVoronoi(PShape, boolean, double[], Collection, int) for a more
 	 *      detailed method that allows for additional customization of the Voronoi
@@ -517,72 +508,11 @@ public final class PGS_Voronoi {
 	 * @since 2.2
 	 */
 	public static PShape additivelyWeightedVoronoi(Collection<PVector> weightedSites, double[] bounds) {
-		return additivelyWeightedVoronoi(weightedSites, bounds, false);
-	}
-
-	/**
-	 * Generates an <b>additively weighted Voronoi diagram</b> (AWVD) for a set of
-	 * weighted point sites, clipped to the provided bounding rectangle.
-	 * <p>
-	 * AWVDs are a generalisation of standard Voronoi diagrams where each site has
-	 * an additive weight. Distances are compared using an adjusted metric of the
-	 * form:
-	 * 
-	 * <pre>
-	 *   d(p, s) = ||p - s|| - w
-	 * </pre>
-	 * 
-	 * where {@code s} is the site location and {@code w} is its weight. Increasing
-	 * a site's weight tends to expand its cell; decreasing it tends to shrink the
-	 * cell. Unlike standard Voronoi diagrams, AWVD cell boundaries are generally
-	 * <i>curved</i> (hyperbolic arcs), and some sites may end up with empty cells
-	 * depending on weights and configuration.
-	 * <p>
-	 * Each input {@link PVector} encodes one site where:
-	 * <ul>
-	 * <li>{@code (.x, .y)} is the site coordinate</li>
-	 * <li>{@code .z} is the site's weight (in the same units as {@code x/y})</li>
-	 * </ul>
-	 * <p>
-	 * Post-processing:
-	 * <ul>
-	 * <li>If {@code forceConforming} is {@code true}, additional meshing/coverage
-	 * operations are applied to remove tiny gaps between adjacent cells and
-	 * simplify the interior boundaries.</li>
-	 * </ul>
-	 *
-	 * @param weightedSites   a collection of weighted sites encoded as PVectors:
-	 *                        {@code (.x, .y)} position and {@code .z} weight
-	 * @param bounds          an array of the form {@code [minX, minY, maxX, maxY]}
-	 *                        defining the clipping bounds of the diagram; must
-	 *                        fully contain all sites
-	 * @param forceConforming whether to apply additional processing to try to
-	 *                        ensure adjacent cells form a conforming coverage
-	 *                        (i.e., no tiny gaps between cells)
-	 * @return a GROUP {@link PShape} where each child shape is a (possibly curved)
-	 *         AWVD cell polygon clipped to {@code bounds}
-	 * @since 2.2
-	 */
-	public static PShape additivelyWeightedVoronoi(Collection<PVector> weightedSites, double[] bounds, boolean forceConforming) {
 		var sites = weightedSites.stream().map(s -> PGS.coordFromPVector(s)).toList();
 		var e = new Envelope(bounds[0], bounds[2], bounds[1], bounds[3]); // x,x,y,y
 
-		AdditivelyWeightedVoronoi vd = new AdditivelyWeightedVoronoi(GEOM_FACTORY, 0.2);
+		AdditivelyWeightedVoronoi vd = new AdditivelyWeightedVoronoi(GEOM_FACTORY, 0.25);
 		List<? extends Geometry> cells = vd.computeCells(sites, e);
-
-		if (forceConforming) {
-			cells = PGS_Meshing.fixBreaks(cells, 1); // gapWidth==1 suits errTol==0.2
-			var simple = CoverageSimplifier.simplifyInner(cells.toArray(Geometry[]::new), 1);
-			cells = Arrays.asList(simple);
-		} else {
-			// Produces rather dense output, so simplify using conservative DCE relevance.
-			final DCETerminationCallback dceCallback = (currentVertex, relevance, verticesRemaining) -> relevance >= 15;
-
-			cells = cells.stream().map(cell -> {
-				var ring = DiscreteCurveEvolution.process((LineString) cell.getBoundary(), dceCallback);
-				return ring;
-			}).toList();
-		}
 
 		var awvd = toPShape(cells);
 		PGS_Conversion.setAllFillColor(awvd, Colors.WHITE);
@@ -612,43 +542,13 @@ public final class PGS_Voronoi {
 	 * @since 2.0
 	 */
 	public static PShape multiplicativelyWeightedVoronoi(Collection<PVector> weightedSites, double[] bounds) {
-		return multiplicativelyWeightedVoronoi(weightedSites, bounds, false);
-	}
+		var e = new Envelope(bounds[0], bounds[2], bounds[1], bounds[3]);
+		MwvdEngine engine = new MwvdEngine(GEOM_FACTORY, e, 0.15);
+		
+		var sites = weightedSites.stream().map(PGS::coordFromPVector).toList();
+		var regions = engine.computeRegions(sites);
 
-	/**
-	 * Generates a Multiplicatively Weighted Voronoi Diagrams diagram for a set of
-	 * weighted sites.
-	 * <p>
-	 * MWVDs are a generalisation of Voronoi diagrams where each site has a weight
-	 * associated with it. These weights influence the boundaries between cells in
-	 * the diagram. Instead of being equidistant from generator points, the
-	 * boundaries are defined by the <b>ratio</b> of distances to the weighted
-	 * generator points. This results in characteristically curved cell boundaries,
-	 * unlike the straight line boundaries seen in standard Voronoi diagrams.
-	 * 
-	 * @param weightedSites   A list of PVectors, each representing one site:
-	 *                        <code>(.x, .y)</code> represent the coordinate and
-	 *                        <b><code>.z</code> represents weight</b>.
-	 * @param bounds          an array of the form [minX, minY, maxX, maxY]
-	 *                        representing the bounds of the diagram. The boundary
-	 *                        must cover all points.
-	 * @param forceConforming Whether to apply additional processing to ensure the
-	 *                        MWVD creates a conforming mesh. A conforming mesh has
-	 *                        no tiny gaps between adjacent cells.
-	 * @return a GROUP PShape, where each child shape is a Voronoi cell
-	 * @since 2.0
-	 */
-	public static PShape multiplicativelyWeightedVoronoi(Collection<PVector> weightedSites, double[] bounds, boolean forceConforming) {
-		var faces = MultiplicativelyWeightedVoronoi.getMWVFromPVectors(weightedSites.stream().toList(), bounds);
-		Geometry geoms = GEOM_FACTORY.createGeometryCollection(faces.toArray(new Geometry[] {}));
-		if (forceConforming) {
-			geoms = GeometrySnapper.snapToSelf(geoms, 1e-5, true); // slow
-		}
-		var s = PGS_Conversion.toPShape(geoms);
-//		if (forceConforming) {
-//			s = PGS_Meshing.fixBreaks(s, 1e-4); // faster than GeometrySnapper, less robust
-//		}
-		return s;
+		return toPShape(regions);
 	}
 
 	/**
@@ -711,7 +611,8 @@ public final class PGS_Voronoi {
 	 *               output diagram.
 	 * @param bounds A double array of form <code>[minX, minY, maxX, maxY]</code>
 	 *               representing the axis-aligned bounding box for clipping the
-	 *               diagram.
+	 *               diagram. The box is enlarged where necessary to contain all
+	 *               sites.
 	 * @return A {@link PShape} representing the farthest-point Voronoi diagram.
 	 *         Each cell corresponds to the region for one convex hull vertex site.
 	 * @since 2.1
@@ -730,7 +631,9 @@ public final class PGS_Voronoi {
 	 * a set of <b>weighted</b> sites, with no clipping bounds.
 	 * <p>
 	 * Each site is given as a {@link PVector} where {@code (.x, .y)} is the site
-	 * location and {@code .z} is its weight.
+	 * location and {@code .z} is its <b>radius</b>: the site is treated as a
+	 * circle, and its power weight is {@code .z²}. See
+	 * {@link #powerDiagram(Collection, double[])} for details.
 	 * <h3>Intuition</h3> A power diagram is the weighted analogue of a standard
 	 * Voronoi diagram, but it still produces <b>straight-edged (polygonal)
 	 * cells</b>. Increasing a site's weight can allow it to “win” territory even
@@ -742,7 +645,8 @@ public final class PGS_Voronoi {
 	 * <b>linear</b>.
 	 *
 	 * @param weightedSites collection of sites encoded as PVectors:
-	 *                      {@code (.x, .y)} = position, {@code .z} = weight
+	 *                      {@code (.x, .y)} = position, {@code .z} = radius (in the
+	 *                      same units as x/y; the weight used is {@code .z²})
 	 * @return a GROUP {@link PShape} whose children are the (closed) polygonal
 	 *         cells of the power diagram; empty/degenerate cells are omitted
 	 * @see #powerDiagram(Collection, double[])
@@ -757,7 +661,23 @@ public final class PGS_Voronoi {
 	 * a set of <b>weighted</b> sites.
 	 * <p>
 	 * Each site is given as a {@link PVector} where {@code (.x, .y)} is the site
-	 * location and {@code .z} is its weight.
+	 * location and {@code .z} is its <b>radius</b>, in the same units as x/y. The
+	 * site is treated as a circle of that radius, and its power weight is
+	 * {@code .z²}: a point {@code p} belongs to the site {@code s} that minimises
+	 * the power distance {@code |p − s|² − s.z²}.
+	 * <p>
+	 * Because {@code .z} is squared internally, pass a radius, not a weight:
+	 * <ul>
+	 * <li>To use circles directly (e.g. from a circle packing, where {@code .z} is
+	 * already the radius), pass them as they are. The boundary between two cells is
+	 * the radical axis of their circles, so tangent circles meet their cell
+	 * boundary at the point of tangency.</li>
+	 * <li>To use a power weight {@code w} directly, pass {@code .z = sqrt(w)}.
+	 * Passing {@code w} itself squares it, so the largest weights dominate and one
+	 * cell can swallow the whole diagram.</li>
+	 * <li>The sign of {@code .z} is ignored, and {@code .z = 0} for every site
+	 * gives an ordinary Voronoi diagram.</li>
+	 * </ul>
 	 * <h3>Intuition</h3> A power diagram is the weighted analogue of a standard
 	 * Voronoi diagram, but it still produces <b>straight-edged (polygonal)
 	 * cells</b>. Conceptually, each site has an associated “strength” (its weight)
@@ -767,15 +687,17 @@ public final class PGS_Voronoi {
 	 * <p>
 	 * Unlike an <b>additively-weighted Voronoi diagram</b> (a.k.a. Apollonius
 	 * diagram), where distance is modified by <i>subtracting</i> a radius/weight
-	 * and cell boundaries are typically <b>curved</b> (circular arcs), the power
+	 * and cell boundaries are typically <b>curved</b> (hyperbolic arcs), the power
 	 * diagram uses <i>power distance</i> (squared distance with a weight offset),
 	 * which keeps boundaries <b>linear</b> and cells convex.
 	 * <p>
-	 * Note: in practice, weights often need to differ substantially in magnitude
-	 * (roughly on the order of ~100×) before the effect is visually obvious.
+	 * Note: compare radii with the spacing between sites. Radii much smaller than
+	 * the spacing give a diagram close to an ordinary Voronoi diagram; radii
+	 * comparable to the spacing shift the boundaries visibly.
 	 *
 	 * @param weightedSites collection of sites encoded as PVectors:
-	 *                      {@code (.x, .y)} = position, {@code .z} = weight
+	 *                      {@code (.x, .y)} = position, {@code .z} = radius (in the
+	 *                      same units as x/y; the weight used is {@code .z²})
 	 * @param bounds        optional clipping bounds as
 	 *                      {@code [minX, minY, maxX, maxY]}. If {@code null}, the
 	 *                      diagram is left unclipped.
@@ -785,7 +707,7 @@ public final class PGS_Voronoi {
 	 * @see #powerDiagram(Collection)
 	 */
 	public static PShape powerDiagram(Collection<PVector> weightedSites, @Nullable double[] bounds) {
-		// NOTE r^2
+		// .z is a radius; the power weight is r^2
 		var sites = weightedSites.stream().map(z -> new PowerDiagram2D.Site(z.x, z.y, z.z * z.z)).toList();
 		final Rect r = bounds == null ? null : new Rect(bounds[0], bounds[1], bounds[2], bounds[3]);
 		var cells = PowerDiagram2D.computeCells(sites, r);
@@ -856,16 +778,38 @@ public final class PGS_Voronoi {
 		return p;
 	}
 
-	private static PVector computeCentroid(ThiessenPolygon polygon) {
-		double xSum = 0;
-		double ySum = 0;
-		int n = 0;
-		for (IQuadEdge e : polygon.getEdges()) {
-			xSum += e.getA().x;
-			ySum += e.getA().y;
-			n++;
+	private static Coordinate computeCentroid(ThiessenPolygon polygon) {
+		final Vertex site = polygon.getVertex();
+
+		// Translate to a local origin to reduce cancellation.
+		final double ox = site.x;
+		final double oy = site.y;
+
+		double area2 = 0;
+		double cx = 0;
+		double cy = 0;
+
+		for (IQuadEdge edge : polygon.getEdges()) {
+			final Vertex a = edge.getA();
+			final Vertex b = edge.getB();
+
+			final double ax = a.x - ox;
+			final double ay = a.y - oy;
+			final double bx = b.x - ox;
+			final double by = b.y - oy;
+
+			final double cross = ax * by - bx * ay;
+
+			area2 += cross;
+			cx += (ax + bx) * cross;
+			cy += (ay + by) * cross;
 		}
-		return new PVector((float) xSum / n, (float) ySum / n);
+
+		if (area2 == 0 || !Double.isFinite(area2)) {
+			return new Coordinate(ox, oy);
+		}
+
+		return new Coordinate(ox + cx / (3 * area2), oy + cy / (3 * area2));
 	}
 
 	private static List<Vertex> toVertex(Coordinate[] coords) {

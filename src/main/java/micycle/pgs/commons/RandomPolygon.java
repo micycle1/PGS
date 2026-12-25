@@ -19,7 +19,7 @@ public class RandomPolygon {
 	/**
 	 * 
 	 * @param n number of vertices
-	 * @return
+	 * @return the vertices of the random convex polygon
 	 */
 	public static List<PVector> generateRandomConvexPolygon(int n, double xMax, double yMax, long seed) {
 		XoRoShiRo128PlusRandom rand = new XoRoShiRo128PlusRandom(seed);

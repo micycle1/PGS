@@ -18,6 +18,14 @@ import org.locationtech.jts.operation.distance.DistanceOp;
  * Uses analytic vertex–edge events (shape-vertex → boundary-edge and
  * boundary-vertex → shape-edge) to compute the minimal positive scale factor.
  * </p>
+ * <p>
+ * The boundary geometry is interpreted through its JTS {@link Geometry#getBoundary()}.
+ * Polygonal boundaries, including {@code MultiPolygon}s, are supported; all
+ * exterior rings and holes from all polygon components are considered. Linear or
+ * mixed {@code GeometryCollection} boundaries are not fully supported as edge
+ * boundaries, because the boundary of a lineal geometry contains only its
+ * endpoints, not the line segments themselves.
+ * </p>
  * 
  * @author Michael Carleton
  */
@@ -29,10 +37,12 @@ public class TouchScale {
 	 * </p>
 	 * 
 	 * <ul>
-	 * <li><b>Inputs:</b> shape and boundary (may be polygons, lines,
-	 * multiparts).</li>
+	 * <li><b>Inputs:</b> shape and boundary. Boundary may be a polygonal geometry,
+	 * including a {@code MultiPolygon}; all component rings are considered.</li>
 	 * <li><b>Behavior:</b> returns a new Geometry = scaled shape. The centroid of
 	 * gShape is used as the scale center</li>
+	 * <li><b>Limitations:</b> lineal and mixed collection boundaries are not treated
+	 * as full edge sets; use polygonal boundaries for reliable results.</li>
 	 * </ul>
 	 * 
 	 * @param shape    the geometry to scale

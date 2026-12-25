@@ -47,6 +47,7 @@ import micycle.pgs.commons.FastAtan2;
 import micycle.pgs.commons.GaussianLineSmoothing;
 import micycle.pgs.commons.HausdorffInterpolator;
 import micycle.pgs.commons.LaneRiesenfeldSmoothing;
+import micycle.pgs.commons.MinkowskiSum;
 import micycle.pgs.commons.NewtonThieleRingMorpher;
 import micycle.pgs.commons.SchneiderBezierFitter;
 import micycle.pgs.commons.VoronoiInterpolator;
@@ -55,7 +56,6 @@ import net.jafama.FastMath;
 import processing.core.PConstants;
 import processing.core.PShape;
 import processing.core.PVector;
-import uk.osgb.algorithm.minkowski_sum.MinkowskiSum;
 
 /**
  * Morphological editing operations for {@link PShape} polygons.
@@ -477,26 +477,25 @@ public final class PGS_Morphology {
 	 * To instill you with intuition of what a Minkowski sum looks like, here are a
 	 * few examples:
 	 * <ul>
-	 * <li>The sum of any shape and a point is that shape translated by that point.
-	 * <li>The sum of any shape and two points is two translated (possibly
-	 * overlapping) copies of that shape.
 	 * <li>The sum of two circles is a larger circle (sum the radii) with its centre
 	 * at the sum of the centres of the smaller circles.
 	 * <li>The sum of any shape and a line is that shape swept through that line.
 	 * Think of placing your shape in sand, and dragging it along the line.
 	 * <li>Similarly, the sum of a shape and any curve is what you’d get by sweeping
 	 * the shape through the curve.
-	 * <li>The sum of two parallel lines is a longer line.
-	 * <li>For perpendicular lines, you get a square.</li>
+	 * <li>For perpendicular lines, you get a rectangle.</li>
 	 * </ul>
+	 * <p>
+	 * The <code>addition</code> should be a single polygon or line; the sum with a
+	 * point or GROUP shape is empty. Sums that have no area (such as that of two
+	 * parallel lines) are also returned as an empty shape.
 	 * 
 	 * @return shape representing the Minkowski sum of source+addition
 	 * @see #minkDifference(PShape, PShape)
 	 */
 	public static PShape minkSum(PShape source, PShape addition) {
-		// produces handled errors with geometries that have straight lines (like a
-		// square)
-		Geometry sum = MinkowskiSum.minkSum(fromPShape(source), fromPShape(addition), true, true);
+		final Geometry ref = fromPShape(addition);
+		Geometry sum = MinkowskiSum.minkSum(fromPShape(source), ref, false, isConvexPolygon(ref));
 		return toPShape(sum);
 	}
 
@@ -509,8 +508,23 @@ public final class PGS_Morphology {
 	 * @see #minkSum(PShape, PShape)
 	 */
 	public static PShape minkDifference(PShape source, PShape subtract) {
-		Geometry sum = MinkowskiSum.minkDiff(fromPShape(source), fromPShape(subtract), true, true);
-		return toPShape(sum);
+		final Geometry ref = fromPShape(subtract);
+		// erosion {x : subtract + x ⊆ source} needs subtract reflected, so not
+		// "symmetric"
+		Geometry diff = MinkowskiSum.minkDiff(fromPShape(source), ref, false, isConvexPolygon(ref));
+		return toPShape(diff);
+	}
+
+	/**
+	 * Whether a Minkowski operand may take the convex-hull fast path, which
+	 * replaces it with its hull. Anything with measurable concavity must not.
+	 */
+	private static boolean isConvexPolygon(Geometry g) {
+		if (!(g instanceof Polygon) || g.isEmpty()) {
+			return false;
+		}
+		final double hullArea = g.convexHull().getArea();
+		return hullArea > 0 && hullArea - g.getArea() <= 1e-9 * hullArea;
 	}
 
 	/**
@@ -625,14 +639,16 @@ public final class PGS_Morphology {
 	 * 
 	 * @param shape       A polygonal shape to be transformed using the EFD.
 	 * @param descriptors The desired level of the EFD, denoting the quantity of
-	 *                    harmonics to be retained in the output. The maximum value
-	 *                    is half the total number of vertices in the shape, while
-	 *                    the minimum allowable value is 2. As the number of
+	 *                    descriptors to be retained in the output. The first
+	 *                    describes the position of the shape, so <code>descriptors
+	 *                    - 1</code> harmonics contribute to its form. The maximum
+	 *                    value is half the total number of vertices in the shape,
+	 *                    while the minimum allowable value is 2. As the number of
 	 *                    harmonics is increased, the output tends towards the input
 	 *                    shape.
 	 * @return A new PShape, simplified through the application of the Elliptic
-	 *         Fourier Descriptors up to the indicated order. This shape will always
-	 *         have the same number of vertices as the original.
+	 *         Fourier Descriptors up to the indicated order. This shape will have
+	 *         one more vertex than the original.
 	 * @since 1.4.0
 	 */
 	public static PShape smoothEllipticFourier(PShape shape, int descriptors) {
@@ -868,8 +884,10 @@ public final class PGS_Morphology {
 	 * @param magnitude maximum perpendicular displacement along the shape perimeter
 	 * @param frequency sine wave frequency. Values less than 1 will result in an
 	 *                  offset that does not smoothly join up.
-	 * @param phase     sine wave phase. corresponds to the fraction (0...1) around
-	 *                  the shape perimeter where the wave starts (0 displacement).
+	 * @param phase     sine wave phase. the fraction (0...1) of one wave cycle by
+	 *                  which the wave is advanced at the first vertex. At 0, the
+	 *                  wave starts there with 0 displacement; at 0.25, it starts at
+	 *                  maximum displacement.
 	 * @return warped polygonal shape
 	 * @since 1.3.0
 	 */
@@ -909,7 +927,7 @@ public final class PGS_Morphology {
 	 *                   the coarseness of warping. Smaller values (~0.2) lead to
 	 *                   more fine warping (at edges), whereas larger values (~2)
 	 *                   affect the shape geometry at a larger scale.
-	 * @param densify    whether to densify the shape (using distance=1) before
+	 * @param densify    whether to densify the shape (using distance=2) before
 	 *                   warping. When true, shapes with long edges will undergo
 	 *                   warping along the whole edge (rather than only at the
 	 *                   original vertices).
@@ -936,7 +954,7 @@ public final class PGS_Morphology {
 	 *                   affect the shape geometry at a larger scale.
 	 * @param time       used to offset the underlying noise field and hence animate
 	 *                   the warping over time
-	 * @param densify    whether to densify the shape (using distance=1) before
+	 * @param densify    whether to densify the shape (using distance=2) before
 	 *                   warping. When true, shapes with long edges will undergo
 	 *                   warping along the whole edge (rather than only at the
 	 *                   original vertices).
@@ -955,28 +973,30 @@ public final class PGS_Morphology {
 			d.setDistanceTolerance(PGS_Conversion.BEZIER_SAMPLE_DISTANCE);
 			d.setValidate(false);
 			copy = toPShape(d.getResultGeometry());
+		} else if (shape.getFamily() == PShape.PRIMITIVE) {
+			copy = toPShape(fromPShape(shape)); // primitives have no vertices to warp
 		} else {
 			copy = PGS_Conversion.copy(shape);
+			PGS_Conversion.bakeTransform(copy); // warp the coordinates as they appear
 		}
 
 		final UniformNoise noise = new UniformNoise((int) (noiseSeed % Integer.MAX_VALUE));
 
-		if (copy.getChildCount() == 0) {
-			// setVertex() will act on group shapes, so treat a single shape as group of 1
-			copy.addChild(copy);
-		}
-
-		for (PShape child : copy.getChildren()) {
+		final List<PShape> children = PGS_Conversion.getChildren(copy);
+		for (PShape child : children) {
 			int vCount = child.getVertexCount();
 			if (vCount == 0) {
 				continue;
 			}
 
-			// Determine if the shape is closed.
-			boolean isClosed = child.isClosed() || (vCount > 1 && child.getVertex(0).equals(child.getVertex(vCount - 1)));
+			// Closed PShapes (endShape(CLOSE)) don't normally repeat the first vertex, so
+			// only treat the last vertex specially when it really duplicates the first.
+			// Warping depends only on position, so vertices shared between faces (e.g.
+			// in a mesh) move identically.
+			boolean isClosed = vCount > 1 && child.getVertex(0).equals(child.getVertex(vCount - 1));
 
-			// If closed, we iterate up to N-1 and handle the last vertex separately to
-			// ensure closure.
+			// If the last vertex duplicates the first, warp up to N-1 and sync the last
+			// vertex afterwards to keep the ring closed.
 			int limit = isClosed ? vCount - 1 : vCount;
 
 			for (int i = 0; i < limit; i++) {
@@ -986,9 +1006,8 @@ public final class PGS_Morphology {
 				child.setVertex(i, coord.x + (dx * (float) magnitude * 2), coord.y + (dy * (float) magnitude * 2));
 			}
 
-			// If the shape was closed, sync the last vertex with the newly warped first
-			// vertex.
-			if (isClosed && vCount > 1) {
+			// Sync the duplicate closing vertex with the newly warped first vertex.
+			if (isClosed) {
 				PVector firstV = child.getVertex(0);
 				child.setVertex(vCount - 1, firstV.x, firstV.y);
 			}
@@ -997,13 +1016,15 @@ public final class PGS_Morphology {
 		if (pointsShape) {
 			return copy;
 		} else {
-			if (copy.getChildCount() == 1) {
+			if (children.size() == 1) {
 				// Fix self-intersections or invalid geometries caused by warping
-				return toPShape(GeometryFixer.fix(fromPShape(copy.getChild(0))));
+				return toPShape(GeometryFixer.fix(fromPShape(children.get(0))));
 			} else {
 				// Return group as-is (fixing individual children would be safer but requires a
 				// loop)
-				return copy;
+				final PShape out = PGS_Conversion.fromChildren(children);
+				out.setName(copy.getName());
+				return out;
 			}
 		}
 	}
@@ -1105,10 +1126,28 @@ public final class PGS_Morphology {
 	 *           interpolation.
 	 */
 	public static PShape interpolate(List<PShape> shapes, double interpolationFactor) {
-		var rings = shapes.stream().map(s -> ((Polygon) fromPShape(s)).getExteriorRing()).toArray(LinearRing[]::new);
+		var rings = shapes.stream().map(PGS_Morphology::exteriorRing).toArray(LinearRing[]::new);
 		NewtonThieleRingMorpher m = new NewtonThieleRingMorpher(rings);
 		var tween = m.interpolate(interpolationFactor);
-		return toPShape(tween);
+		return toPShape(GEOM_FACTORY.createPolygon(tween));
+	}
+
+	/**
+	 * Returns the exterior ring of a shape to morph: the shell of a polygon (or of
+	 * a single-polygon collection), or a closed line as a ring.
+	 */
+	private static LinearRing exteriorRing(PShape shape) {
+		Geometry g = fromPShape(shape);
+		if (g.getNumGeometries() == 1) {
+			g = g.getGeometryN(0);
+		}
+		if (g instanceof Polygon p) {
+			return p.getExteriorRing();
+		}
+		if (g instanceof LineString l && l.isClosed() && l.getNumPoints() >= 4) {
+			return GEOM_FACTORY.createLinearRing(l.getCoordinateSequence());
+		}
+		throw new IllegalArgumentException("interpolate() requires single polygons, but got a " + g.getGeometryType());
 	}
 
 	/**
@@ -1135,7 +1174,7 @@ public final class PGS_Morphology {
 	 * @see #interpolate(PShape, PShape, double)
 	 */
 	public static PShape interpolate(List<PShape> shapes, int frames) {
-		var rings = shapes.stream().map(s -> ((Polygon) fromPShape(s)).getExteriorRing()).toArray(LinearRing[]::new);
+		var rings = shapes.stream().map(PGS_Morphology::exteriorRing).toArray(LinearRing[]::new);
 		NewtonThieleRingMorpher m = new NewtonThieleRingMorpher(rings);
 
 		final double fraction = 1d / (frames - 1);
@@ -1317,9 +1356,10 @@ public final class PGS_Morphology {
 	 *
 	 * @param shape     a lineal {@code PShape} to regularise (or a group containing
 	 *                  lineal children)
-	 * @param maxOffset maximum allowed offset. Used to constrain how far the
-	 *                  regularised contour may deviate from the input; must be
-	 *                  &gt;= 0
+	 * @param maxOffset maximum offset between two consecutive parallel edges for
+	 *                  them to be merged into one; must be &gt;= 0. Note this does
+	 *                  not limit how far the regularised contour may deviate from
+	 *                  the input.
 	 * @return a new {@code PShape} whose linework has been regularised
 	 * @see #regularise(PShape, double, double)
 	 * @since 2.2
@@ -1337,14 +1377,14 @@ public final class PGS_Morphology {
 	 * <p>
 	 * This overload lets you provide an explicit <em>principal axis
 	 * orientation</em> (in degrees). Edges are snapped to be parallel to that axis
-	 * or to its orthogonal (axis + 90°), subject to the {@code maxOffset}
-	 * constraint.
+	 * or to its orthogonal (axis + 90°), whatever their original angle.
 	 *
 	 * @param shape           a lineal {@code PShape} to regularize (or a group
 	 *                        containing lineal children)
-	 * @param maxOffset       maximum allowed offset used to constrain how far the
-	 *                        regularised contour may deviate from the input; must
-	 *                        be &gt;= 0
+	 * @param maxOffset       maximum offset between two consecutive parallel edges
+	 *                        for them to be merged into one; must be &gt;= 0. Note
+	 *                        this does not limit how far the regularised contour
+	 *                        may deviate from the input.
 	 * @param axisOrientation principal axis direction, in degrees, expected in the
 	 *                        range {@code [0,180)} (values outside this range are
 	 *                        normalised)

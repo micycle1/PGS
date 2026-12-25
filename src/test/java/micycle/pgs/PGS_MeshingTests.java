@@ -8,6 +8,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import processing.core.PShape;
+import processing.core.PVector;
 
 class PGS_MeshingTests {
 
@@ -27,6 +28,37 @@ class PGS_MeshingTests {
 		mergedMesh = PGS_Meshing.areaMerge(mesh, 20); // test remaining faces constructor
 		assertEquals(20, mergedMesh.getChildCount());
 		assertEquals(PGS_ShapePredicates.area(mesh), PGS_ShapePredicates.area(mergedMesh), 1e-6);
+	}
+
+	@Test
+	void testNodeNonMeshSingleShape() {
+		PShape noded = PGS_Meshing.nodeNonMesh(createSquare(0, 0, 10)); // not a GROUP
+		assertEquals(1, PGS_Conversion.getChildren(noded).size());
+		assertEquals(100, PGS_ShapePredicates.area(noded), 1e-6);
+	}
+
+	@Test
+	void testNodeNonMeshNestedGroup() {
+		PShape group = PGS_Conversion.fromChildren(List.of(createSquare(0, 0, 10), createSquare(20, 0, 10)));
+		PShape noded = PGS_Meshing.nodeNonMesh(PGS_Conversion.fromChildren(List.of(group)));
+		assertEquals(2, PGS_Conversion.getChildren(noded).size());
+		assertEquals(200, PGS_ShapePredicates.area(noded), 1e-6);
+	}
+
+	@Test
+	void testSingleFaceMeshKeepsStyling() {
+		final int fill = 0xff112233;
+		PShape mesh = PGS_Conversion.fromChildren(List.of(createSquare(0, 0, 10)));
+		PGS_Conversion.setAllFillColor(mesh, fill);
+
+		PShape simplified = PGS_Meshing.simplifyMesh(mesh, 1, false);
+		assertEquals(1, PGS_Conversion.getChildren(simplified).size());
+		assertEquals(fill, PGS_Conversion.getFillColor(PGS_Conversion.getChildren(simplified).get(0)));
+	}
+
+	private static PShape createSquare(float x, float y, float size) {
+		return PGS_Conversion.fromPVector(new PVector(x, y), new PVector(x + size, y), new PVector(x + size, y + size), new PVector(x, y + size),
+				new PVector(x, y));
 	}
 
 }

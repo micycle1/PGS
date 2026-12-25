@@ -19,8 +19,9 @@ import org.locationtech.jts.noding.IntersectionAdder;
 import org.locationtech.jts.noding.MCIndexNoder;
 import org.locationtech.jts.noding.NodedSegmentString;
 import org.locationtech.jts.noding.SegmentString;
-import org.locationtech.jts.operation.union.CascadedPolygonUnion;
 import org.locationtech.jts.util.GeometricShapeFactory;
+
+import com.github.micycle1.geoblitz.HilbertParallelPolygonUnion;
 
 import net.jafama.FastMath;
 
@@ -118,7 +119,7 @@ public class VisibilityPolygon {
 		} else if (polys.size() == 2) {
 			return polys.get(0).union(polys.get(1));
 		}
-		return CascadedPolygonUnion.union(polys);
+		return HilbertParallelPolygonUnion.union(polys);
 	}
 
 	/**

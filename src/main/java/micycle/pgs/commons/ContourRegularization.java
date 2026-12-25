@@ -753,8 +753,8 @@ public final class ContourRegularization {
 	 * @param coordinates input vertices; for closed input may be with or without
 	 *                    duplicate last==first
 	 * @param closed      treat as ring if true; as open polyline if false
-	 * @param directions  direction model (principal directions snapping)
-	 * @param params      configuration
+	 * @param params      configuration, including the direction model (principal
+	 *                    directions snapping)
 	 * @return regularized coordinates; if closed, guaranteed last==first
 	 */
 	public static Coordinate[] regularizeCoordinates(Coordinate[] coordinates, boolean closed, RegParameters params) {

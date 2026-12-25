@@ -8,7 +8,7 @@ import static processing.core.PConstants.GROUP;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -23,6 +23,7 @@ import org.locationtech.jts.algorithm.construct.MaximumInscribedCircle;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.CoordinateList;
 import org.locationtech.jts.geom.Envelope;
+import org.locationtech.jts.geom.util.AffineTransformation;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.LineString;
 import org.locationtech.jts.geom.Location;
@@ -45,10 +46,12 @@ import micycle.pgs.commons.FastAtan2;
 import micycle.pgs.commons.FastConvexMaximumInscribedCircle;
 import micycle.pgs.commons.LargestEmptyCircles;
 import micycle.pgs.commons.MaximumInscribedAARectangle;
+import micycle.pgs.commons.MaximumInscribedEllipse;
 import micycle.pgs.commons.MaximumInscribedRectangle;
 import micycle.pgs.commons.MaximumInscribedTriangle;
 import micycle.pgs.commons.MinimumBoundingEllipse;
 import micycle.pgs.commons.Nullable;
+import micycle.pgs.commons.PreparedVisibilityPolygon;
 import micycle.pgs.commons.SpiralIterator;
 import micycle.pgs.commons.VisibilityPolygon;
 import processing.core.PConstants;
@@ -235,6 +238,28 @@ public final class PGS_Optimisation {
 	}
 
 	/**
+	 * Finds the largest area ellipse (of arbitrary orientation and aspect ratio)
+	 * contained within a polygon.
+	 * <p>
+	 * Works on convex and concave polygons, including those with holes. The search
+	 * is globally convergent: the result's equivalent radius lies within
+	 * <code>tolerance</code> of the optimum.
+	 *
+	 * @param shape     a polygonal shape
+	 * @param tolerance absolute tolerance on the ellipse's equivalent radius, in
+	 *                  shape units. Smaller values are more accurate but slower; a
+	 *                  value of 0.5-1 is usually suitable
+	 * @return an elliptical shape
+	 * @since 2.3
+	 * @see #maximumInscribedCircle(PShape, double)
+	 */
+	public static PShape maximumInscribedEllipse(PShape shape, double tolerance) {
+		Polygon polygon = (Polygon) fromPShape(shape);
+		var result = MaximumInscribedEllipse.solve(polygon, tolerance);
+		return toPShape(result.toPolygon(PGS.GEOM_FACTORY, 0.5));
+	}
+
+	/**
 	 * Finds the rectangle with a maximum area whose sides are parallel to the
 	 * x-axis and y-axis ("axis-aligned"), contained/inscribed within a convex
 	 * shape.
@@ -257,11 +282,23 @@ public final class PGS_Optimisation {
 	 */
 	public static PShape maximumInscribedAARectangle(PShape shape, boolean fast) {
 		double f = fast ? 5 : 2;
-		final MaximumInscribedAARectangle mir = new MaximumInscribedAARectangle(fromPShape(shape), f);
+		Geometry g = fromPShape(shape);
+		if (g.isEmpty()) {
+			return new PShape(PShape.GEOMETRY);
+		}
+		/*
+		 * The search works on a non-negative integer grid, so move the shape's envelope
+		 * to start one grid cell from the origin and move the result back.
+		 */
+		final Envelope env = g.getEnvelopeInternal();
+		final double ox = env.getMinX() - f;
+		final double oy = env.getMinY() - f;
+		g = AffineTransformation.translationInstance(-ox, -oy).transform(g);
+		final MaximumInscribedAARectangle mir = new MaximumInscribedAARectangle(g, f);
 		int[] r = mir.getInscribedRectangle();
 
 		final GeometricShapeFactory shapeFactory = new GeometricShapeFactory();
-		shapeFactory.setCentre(new Coordinate((r[0] + r[2] / 2d) * f, (r[1] + r[3] / 2d) * f));
+		shapeFactory.setCentre(new Coordinate((r[0] + r[2] / 2d) * f + ox, (r[1] + r[3] / 2d) * f + oy));
 		shapeFactory.setWidth(r[2] * f);
 		shapeFactory.setHeight(r[3] * f);
 		return toPShape(shapeFactory.createRectangle());
@@ -493,9 +530,13 @@ public final class PGS_Optimisation {
 	 *                       correspond to a pixel distance). 0.001 to 0.01
 	 *                       recommended. Higher values are a looser (yet quicker)
 	 *                       fit.
+	 * @throws IllegalArgumentException if the shape's vertices all lie on a line
 	 */
 	public static PShape minimumBoundingEllipse(PShape shape, double errorTolerance) {
 		final Geometry hull = fromPShape(shape).convexHull();
+		if (hull.getDimension() < 2) {
+			throw new IllegalArgumentException("Shape has no area: its vertices all lie on a line.");
+		}
 		final Coordinate[] coords = hull.getCoordinates();
 
 		double[][] points = new double[coords.length][2];
@@ -511,10 +552,10 @@ public final class PGS_Optimisation {
 		ellipse.setFill(true);
 		ellipse.setFill(Colors.WHITE);
 		ellipse.beginShape(PConstants.POLYGON);
-		for (double[] eEoord : eEoords) {
-			ellipse.vertex((float) eEoord[0], (float) eEoord[1]);
+		for (int i = 0; i < eEoords.length - 1; i++) { // last coordinate repeats the first
+			ellipse.vertex((float) eEoords[i][0], (float) eEoords[i][1]);
 		}
-		ellipse.endShape();
+		ellipse.endShape(PConstants.CLOSE);
 
 		return ellipse;
 	}
@@ -636,7 +677,8 @@ public final class PGS_Optimisation {
 	 * @param tolerance A double representing the tolerance for the circle
 	 *                  computation.
 	 * @return A PShape representing the largest empty circle that does not
-	 *         intersect the obstacles and lies within the specified boundary.
+	 *         intersect the obstacles and whose center lies within their convex
+	 *         hull.
 	 */
 	public static PShape largestEmptyCircle(PShape obstacles, double tolerance) {
 		return largestEmptyCircle(obstacles, null, tolerance);
@@ -644,12 +686,16 @@ public final class PGS_Optimisation {
 
 	/**
 	 * Computes the largest empty circle that does not intersect any obstacles and
-	 * lies within the specified boundary (up to a specified tolerance).
+	 * whose center lies within the specified boundary (up to a specified
+	 * tolerance).
 	 * <p>
 	 * Valid obstacles are point, line or polygonal shapes.
 	 * <p>
 	 * The circle center is the point in the interior of the boundary which has the
-	 * farthest distance from the obstacles (up to the tolerance).
+	 * farthest distance from the obstacles (up to the tolerance). Only the center
+	 * is constrained, so the circle itself may extend beyond the boundary. In
+	 * contrast, {@link #largestEmptyCircles(PShape, PShape, int, double)
+	 * largestEmptyCircles()} keeps circles entirely within the boundary.
 	 * 
 	 * @param obstacles A PShape representing the obstacles.
 	 * @param boundary  A PShape representing the polygonal boundary, or null if
@@ -657,7 +703,8 @@ public final class PGS_Optimisation {
 	 * @param tolerance A double representing the tolerance for the circle
 	 *                  computation.
 	 * @return A PShape representing the largest empty circle that does not
-	 *         intersect the obstacles and lies within the specified boundary.
+	 *         intersect the obstacles and whose center lies within the specified
+	 *         boundary.
 	 */
 	public static PShape largestEmptyCircle(PShape obstacles, @Nullable PShape boundary, double tolerance) {
 		LargestEmptyCircle lec = new LargestEmptyCircle(fromPShape(obstacles), boundary == null ? null : fromPShape(boundary), Math.max(0.01, tolerance));
@@ -703,12 +750,13 @@ public final class PGS_Optimisation {
 	}
 
 	/**
-	 * Covers a polygon with n circles such that no circle’s center lies outside the
-	 * polygon. Circles will generally cover most of the shape and have some mutual
-	 * overlap.
+	 * Covers a polygon with up to n circles. Circles will generally cover most of
+	 * the shape and have some mutual overlap. Circle centers usually lie inside the
+	 * polygon, but this is not guaranteed for concave shapes or those with holes.
 	 * 
 	 * @param shape shape to cover
-	 * @param n     number of circles to generate
+	 * @param n     maximum number of circles to generate. Fewer (or none) may be
+	 *              returned, particularly for small shapes.
 	 * @return A list of PVectors, each representing one circle: (.x, .y) represent
 	 *         the center point and .z represents radius.
 	 * @see #circleCoverage(PShape, int, long)
@@ -719,12 +767,13 @@ public final class PGS_Optimisation {
 	}
 
 	/**
-	 * Covers a polygon with n circles such that no circle’s center lies outside the
-	 * polygon. Circles will generally cover most of the shape and have some mutual
-	 * overlap.
+	 * Covers a polygon with up to n circles. Circles will generally cover most of
+	 * the shape and have some mutual overlap. Circle centers usually lie inside the
+	 * polygon, but this is not guaranteed for concave shapes or those with holes.
 	 * 
 	 * @param shape shape to cover
-	 * @param n     number of circles to generate
+	 * @param n     maximum number of circles to generate. Fewer (or none) may be
+	 *              returned, particularly for small shapes.
 	 * @param seed  random seed
 	 * @return A list of PVectors, each representing one circle: (.x, .y) represent
 	 *         the center point and .z represents radius.
@@ -1077,29 +1126,31 @@ public final class PGS_Optimisation {
 	 * @since 1.3.0
 	 */
 	public static PShape hilbertSortFaces(PShape mesh) {
-		Map<PVector, PShape> map = new HashMap<>(mesh.getChildCount());
+		// key by reference, since different faces can have equal centroids
+		final Map<PVector, PShape> map = new IdentityHashMap<>(mesh.getChildCount());
+		final List<PVector> points = new ArrayList<>(mesh.getChildCount());
 		PGS_Conversion.getChildren(mesh).forEach(child -> {
 			PVector centroid = PGS_ShapePredicates.centroid(child);
+			points.add(centroid);
 			map.put(centroid, child);
 		});
 
-		List<PVector> points = new ArrayList<>(map.keySet());
 		return PGS_Conversion.flatten(PGS_PointSet.hilbertSort(points).stream().map(map::get).collect(Collectors.toList()));
 	}
 
 	/**
 	 * Reorders the faces of a mesh into an anti-clockwise “spiral” (breadth-first
 	 * rings) starting from a given face, then returns a new, flattened PShape
-	 * containing exactly those faces in spiral order.
+	 * containing those faces in spiral order.
 	 * 
 	 * @param mesh      mesh-like GROUP PShape
 	 * @param startFace One of the child‐faces of {@code mesh}. This face will
 	 *                  appear first in the returned ordering; subsequent faces
 	 *                  follow in concentric breadth‐first “rings” around it, sorted
 	 *                  anti-clockwise.
-	 * @return A new, flattened PShape whose set of faces equals the children of
-	 *         {@code mesh}, but ordered in a spiral starting at
-	 *         {@code startingFace}.
+	 * @return A new, flattened PShape containing the children of {@code mesh},
+	 *         ordered in a spiral starting at {@code startFace}. Faces that are not
+	 *         connected to {@code startFace} are omitted.
 	 * @since 2.1
 	 */
 	public static PShape spiralSortFaces(PShape mesh, PShape startFace) {
@@ -1109,30 +1160,30 @@ public final class PGS_Optimisation {
 
 	/**
 	 * Returns a new, flattened PShape containing the child faces of {@code mesh}
-	 * sorted by the x and then y coordinates of their centroids.
+	 * sorted by the x and then y coordinates of their centers (specifically, the
+	 * center of each face's bounding box).
 	 * <p>
 	 * This is commonly used for ordering the faces of a mesh spatially in a
-	 * grid-like manner, first by increasing x-coordinate of the face centroids, and
-	 * breaking ties using y-coordinate.
+	 * grid-like manner, first by increasing x-coordinate of the face centers, and
+	 * breaking ties using y-coordinate. Faces having the same center retain their
+	 * relative order.
 	 * </p>
 	 *
 	 * @param mesh a mesh-like GROUP {@link PShape} whose children (faces) will be
-	 *             sorted by centroid
+	 *             sorted by center
 	 * @return a new, flattened {@code PShape} whose faces are sorted by the
-	 *         centroids’ x and y coordinates
+	 *         centers’ x and y coordinates
 	 * @since 2.1
 	 */
 	public static PShape centroidSortFaces(PShape mesh) {
-		Map<PVector, PShape> map = new HashMap<>(mesh.getChildCount());
+		// key by face, since different faces can share the same center
+		final Map<PShape, PVector> centers = new IdentityHashMap<>(mesh.getChildCount());
+		final List<PShape> faces = new ArrayList<>(PGS_Conversion.getChildren(mesh));
+		faces.forEach(face -> centers.put(face, PGS_ShapePredicates.boundsCenter(face)));
 
-		PGS_Conversion.getChildren(mesh).forEach(child -> {
-			PVector centroid = PGS_ShapePredicates.boundsCenter(child);
-			map.put(centroid, child);
-		});
-
-		List<PVector> centroids = new ArrayList<>(map.keySet());
-
-		centroids.sort((p1, p2) -> {
+		faces.sort((a, b) -> {
+			final PVector p1 = centers.get(a);
+			final PVector p2 = centers.get(b);
 			if (p1.x != p2.x) {
 				return Float.compare(p1.x, p2.x);
 			} else {
@@ -1140,8 +1191,7 @@ public final class PGS_Optimisation {
 			}
 		});
 
-		List<PShape> sortedShapes = centroids.stream().map(map::get).toList();
-		return PGS_Conversion.flatten(sortedShapes);
+		return PGS_Conversion.flatten(faces);
 	}
 
 	/**
@@ -1156,31 +1206,30 @@ public final class PGS_Optimisation {
 	 *               <ul>
 	 *               <li>offset = 0.0: face whose centroid points directly to the
 	 *               right (positive X direction) comes first</li>
-	 *               <li>offset = 0.25: ordering is rotated 90° counterclockwise;
-	 *               face pointing “up” (positive Y) comes first</li>
+	 *               <li>offset = 0.25: ordering is rotated 90° clockwise; face
+	 *               pointing “down” on screen (positive Y) comes first</li>
 	 *               <li>offset = 0.5: ordering is rotated 180°; face pointing to
 	 *               the left (-X) comes first</li>
-	 *               <li>offset = 0.75: ordering is rotated 270°; face pointing
-	 *               “down” (-Y) comes first</li>
+	 *               <li>offset = 0.75: ordering is rotated 270°; face pointing “up”
+	 *               on screen (-Y) comes first</li>
 	 *               </ul>
 	 *               Intermediate values smoothly rotate the sequence; outside [0,1)
 	 *               values wrap around. In other words, this lets you “spin” the
 	 *               order of faces by a fraction of a circle.
 	 * @return a new PShape, with faces flattened into one shape, ordered so that
-	 *         face[0] begins at offset·360° from the right and continues clockwise
+	 *         face[0] begins at offset·360° clockwise from the right and continues
+	 *         clockwise (as seen on screen)
 	 */
 	public static PShape radialSortFaces(final PShape mesh, final PVector centre, final double offset) {
 		record FaceInfo(PShape face, double angle, double dist2) {
 		}
-		List<PShape> faces = PGS_Conversion.getChildren(mesh);
-		List<FaceInfo> infoList = new ArrayList<>(faces.size());
 
 		double TWO_PI = Math.PI * 2;
 		// force offset into [0,1)
 		double off = ((offset % 1) + 1) % 1;
 		double rot = off * TWO_PI; // convert to radians
 
-		for (PShape f : faces) {
+		List<FaceInfo> infoList = PGS_Processing.forEachShape(mesh, f -> {
 			// centroid of this face
 			PVector c = PGS_ShapePredicates.centroid(f);
 			double dx = c.x - centre.x;
@@ -1200,8 +1249,8 @@ public final class PGS_Optimisation {
 			}
 
 			double d2 = dx * dx + dy * dy;
-			infoList.add(new FaceInfo(f, a, d2));
-		}
+			return new FaceInfo(f, a, d2);
+		});
 
 		// Sort by our shifted angle, then (optionally) by distance²
 		infoList.sort(Comparator.comparingDouble((FaceInfo fi) -> fi.angle).thenComparingDouble(fi -> fi.dist2));
@@ -1215,67 +1264,102 @@ public final class PGS_Optimisation {
 	 * Solves the Problem of Apollonius (finding a circle tangent to three other
 	 * circles in the plane). Circles are represented by PVectors, where the z
 	 * coordinate is interpreted as radius.
-	 * 
+	 * <p>
+	 * Each sign selects the kind of tangency with the corresponding circle:
+	 * <ul>
+	 * <li><code>+1</code>: internal tangency, where the solution encloses the
+	 * circle (centre distance = r<sub>solution</sub> − r<sub>i</sub>);</li>
+	 * <li><code>-1</code>: external tangency, where the circles touch from outside
+	 * (centre distance = r<sub>solution</sub> + r<sub>i</sub>).</li>
+	 * </ul>
+	 * For example, <code>(+1, +1, +1)</code> gives the outer circle enclosing all
+	 * three and <code>(-1, -1, -1)</code> gives the inner circle touching all three
+	 * from outside. Calling with each of the 8 sign combinations finds every
+	 * solution.
+	 * <p>
+	 * A sign combination can have up to two solutions; when both exist, the larger
+	 * one is returned.
+	 *
 	 * @param c1 One of the circles in the problem
 	 * @param c2 One of the circles in the problem
 	 * @param c3 One of the circles in the problem
-	 * @param s1 An indication if the solution should be externally or internally
-	 *           tangent (+1/-1) to c1
-	 * @param s2 An indication if the solution should be externally or internally
-	 *           tangent (+1/-1) to c2
-	 * @param s3 An indication if the solution should be externally or internally
-	 *           tangent (+1/-1) to c3
-	 * @return The circle (as a PVector) that is tangent to c1, c2 and c3.
+	 * @param s1 +1 for internal tangency to c1 (solution encloses c1), -1 for
+	 *           external tangency
+	 * @param s2 +1 for internal tangency to c2 (solution encloses c2), -1 for
+	 *           external tangency
+	 * @param s3 +1 for internal tangency to c3 (solution encloses c3), -1 for
+	 *           external tangency
+	 * @return The circle (as a PVector, z = radius) tangent to c1, c2 and c3 with
+	 *         the requested tangency types; <code>null</code> if there is no such
+	 *         circle or the circle centres are collinear.
 	 */
 	public static PVector solveApollonius(PVector c1, PVector c2, PVector c3, int s1, int s2, int s3) {
+		// Based on
 		// https://github.com/DIKU-Steiner/ProGAL/blob/master/src/ProGAL/geom2d/ApolloniusSolver.java
+		// Solves |centre - c_i| = r - s_i * r_i for each circle i.
+		final double x1 = c1.x, y1 = c1.y, r1 = c1.z;
+		final double x2 = c2.x, y2 = c2.y, r2 = c2.z;
+		final double x3 = c3.x, y3 = c3.y, r3 = c3.z;
 
-		double x1 = c1.x;
-		double y1 = c1.y;
-		double r1 = c1.z;
-		double x2 = c2.x;
-		double y2 = c2.y;
-		double r2 = c2.z;
-		double x3 = c3.x;
-		double y3 = c3.y;
-		double r3 = c3.z;
+		// Subtracting pairs of circle equations gives two equations that are linear
+		// in (x, y, r): v_i1*x + v_i2*y = -v_i3 + v_i4*r
+		final double v11 = 2 * (x2 - x1);
+		final double v12 = 2 * (y2 - y1);
+		final double v13 = x1 * x1 - x2 * x2 + y1 * y1 - y2 * y2 - r1 * r1 + r2 * r2;
+		final double v14 = 2 * (s2 * r2 - s1 * r1);
 
-		// Currently optimized for fewest multiplications. Should be optimized for
-		// readability
-		double v11 = 2 * x2 - 2 * x1;
-		double v12 = 2 * y2 - 2 * y1;
-		double v13 = x1 * x1 - x2 * x2 + y1 * y1 - y2 * y2 - r1 * r1 + r2 * r2;
-		double v14 = 2 * s2 * r2 - 2 * s1 * r1;
+		final double v21 = 2 * (x3 - x2);
+		final double v22 = 2 * (y3 - y2);
+		final double v23 = x2 * x2 - x3 * x3 + y2 * y2 - y3 * y3 - r2 * r2 + r3 * r3;
+		final double v24 = 2 * (s3 * r3 - s2 * r2);
 
-		double v21 = 2 * x3 - 2 * x2;
-		double v22 = 2 * y3 - 2 * y2;
-		double v23 = x2 * x2 - x3 * x3 + y2 * y2 - y3 * y3 - r2 * r2 + r3 * r3;
-		double v24 = 2 * s3 * r3 - 2 * s2 * r2;
+		// Solve the 2x2 system with Cramer's rule: x = M + N*r, y = P + Q*r.
+		// Doesn't depend on the order of x or y coordinates.
+		final double det = v11 * v22 - v12 * v21;
+		final double detScale = Math.abs(v11 * v22) + Math.abs(v12 * v21);
+		if (detScale == 0 || Math.abs(det) <= 1e-12 * detScale) {
+			return null; // centres collinear (or coincident)
+		}
+		final double M = (-v13 * v22 + v23 * v12) / det;
+		final double N = (v14 * v22 - v24 * v12) / det;
+		final double P = (-v11 * v23 + v21 * v13) / det;
+		final double Q = (v11 * v24 - v21 * v14) / det;
 
-		double w12 = v12 / v11;
-		double w13 = v13 / v11;
-		double w14 = v14 / v11;
+		// Substitute into the equation for c1: a*r^2 + b*r + c = 0
+		final double dx = M - x1;
+		final double dy = P - y1;
+		final double a = N * N + Q * Q - 1;
+		final double b = 2 * (N * dx + Q * dy + s1 * r1);
+		final double c = dx * dx + dy * dy - r1 * r1;
 
-		double w22 = v22 / v21 - w12;
-		double w23 = v23 / v21 - w13;
-		double w24 = v24 / v21 - w14;
-
-		double P = -w23 / w22;
-		double Q = w24 / w22;
-		double M = -w12 * P - w13;
-		double N = w14 - w12 * Q;
-
-		double a = N * N + Q * Q - 1;
-		double b = 2 * M * N - 2 * N * x1 + 2 * P * Q - 2 * Q * y1 + 2 * s1 * r1;
-		double c = x1 * x1 + M * M - 2 * M * x1 + P * P + y1 * y1 - 2 * P * y1 - r1 * r1;
-
-		// Find a root of a quadratic equation. This requires the circle centers not
-		// to be e.g. colinear
-		double D = b * b - 4 * a * c;
-		double rs = (-b - Math.sqrt(D)) / (2 * a);
-		double xs = M + N * rs;
-		double ys = P + Q * rs;
-		return new PVector((float) xs, (float) ys, (float) rs);
+		double r = Double.NaN;
+		final double coeffScale = Math.max(1, Math.abs(b) + Math.abs(c));
+		if (Math.abs(a) <= 1e-12 * coeffScale) {
+			// degenerate (linear) case
+			if (b != 0) {
+				r = -c / b;
+			}
+		} else {
+			double D = b * b - 4 * a * c;
+			if (D < 0) {
+				if (D < -1e-12 * b * b) {
+					return null; // no real solution
+				}
+				D = 0; // tangent root; clamp rounding error
+			}
+			final double sqrtD = Math.sqrt(D);
+			// numerically stable roots
+			final double q = -0.5 * (b + Math.copySign(sqrtD, b));
+			final double rA = q / a;
+			final double rB = q != 0 ? c / q : rA;
+			// a negative root is the solution for the opposite signs, so keep only
+			// non-negative roots; if both qualify, take the larger
+			r = Math.max(rA, rB);
+		}
+		if (!(r >= 0) || Double.isInfinite(r)) {
+			return null;
+		}
+		return new PVector((float) (M + N * r), (float) (P + Q * r), (float) r);
 	}
 
 	/**
@@ -1323,6 +1407,78 @@ public final class PGS_Optimisation {
 		VisibilityPolygon vp = new VisibilityPolygon();
 		vp.addGeometry(fromPShape(obstacles));
 		return toPShape(vp.getIsovist(new CoordinateList(PGS.toCoords(viewPoints)), true));
+	}
+
+	/**
+	 * Computes an interior viewpoint from which approximately the specified
+	 * proportion of a polygon is visible.
+	 * <p>
+	 * A ratio of {@code 0} seeks a minimum-visibility viewpoint; a ratio of
+	 * {@code 1} seeks a maximum-visibility viewpoint. If the requested ratio is
+	 * unattainable, the closest available visibility ratio is returned.
+	 *
+	 * @param shape       polygonal shape
+	 * @param targetRatio desired visible-area ratio in {@code [0, 1]}
+	 * @return a viewpoint approximating the requested visibility ratio
+	 * @since 2.3
+	 */
+	public static PVector visibilityPoint(PShape shape, double targetRatio) {
+		return visibilityPoint(shape, targetRatio, Double.NaN);
+	}
+
+	/**
+	 * Computes an interior viewpoint from which approximately the specified
+	 * proportion of a polygon is visible.
+	 *
+	 * @param shape       polygonal shape
+	 * @param targetRatio desired visible-area ratio in {@code [0, 1]}
+	 * @param tolerance   positive spatial search tolerance; use {@code NaN} for the
+	 *                    default scale-dependent tolerance
+	 * @return a viewpoint approximating the requested visibility ratio
+	 * @since 2.3
+	 * @see #visibilityPoint(PShape, double)
+	 */
+	public static PVector visibilityPoint(PShape shape, double targetRatio, double tolerance) {
+		if (!(targetRatio >= 0 && targetRatio <= 1) || !Double.isFinite(targetRatio)) {
+			throw new IllegalArgumentException("Target ratio must be in [0, 1].");
+		}
+
+		Geometry g = fromPShape(shape);
+
+		if (!(g instanceof Polygonal) || g.isEmpty()) {
+			throw new IllegalArgumentException("Expected a non-empty polygonal shape.");
+		}
+		if (!Double.isNaN(tolerance) && (!(tolerance > 0) || !Double.isFinite(tolerance))) {
+			throw new IllegalArgumentException("Tolerance must be positive and finite.");
+		}
+
+		Coordinate bestPoint = null;
+		double bestError = Double.POSITIVE_INFINITY;
+
+		for (int i = 0; i < g.getNumGeometries(); i++) {
+			Polygon polygon = (Polygon) g.getGeometryN(i);
+
+			if (!(polygon.getArea() > 0)) {
+				continue;
+			}
+			PreparedVisibilityPolygon visibility = new PreparedVisibilityPolygon(polygon);
+
+			Coordinate point = Double.isNaN(tolerance) ? visibility.getVisibilityPoint(targetRatio) : visibility.getVisibilityPoint(targetRatio, tolerance);
+
+			double ratio = visibility.getVisibilityRatio(point);
+			double error = Math.abs(ratio - targetRatio);
+
+			if (error < bestError) {
+				bestError = error;
+				bestPoint = point;
+			}
+		}
+
+		if (bestPoint == null) {
+			throw new IllegalArgumentException("No valid interior viewpoint found.");
+		}
+
+		return new PVector((float) bestPoint.x, (float) bestPoint.y);
 	}
 
 }

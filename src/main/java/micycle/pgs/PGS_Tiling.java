@@ -4,6 +4,7 @@ import static micycle.pgs.PGS_Conversion.toPShape;
 import static micycle.pgs.PGS.GEOM_FACTORY;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
@@ -13,6 +14,8 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.Polygon;
+import org.locationtech.jts.geom.util.GeometryFixer;
+import org.locationtech.jts.geom.util.PolygonExtracter;
 import org.locationtech.jts.operation.overlayng.RingClipper;
 import org.locationtech.jts.operation.polygonize.Polygonizer;
 import org.locationtech.jts.operation.union.UnaryUnionOp;
@@ -20,13 +23,18 @@ import org.locationtech.jts.operation.union.UnaryUnionOp;
 import micycle.pgs.color.Colors;
 import micycle.pgs.commons.AztecDiamond;
 import micycle.pgs.commons.DoyleSpiral;
+import micycle.pgs.commons.GilbertTessellation;
 import micycle.pgs.commons.HatchTiling;
+import micycle.pgs.commons.NoisePlanePartition;
+import micycle.pgs.commons.NoisePlanePartition.PartitionParams;
+import micycle.pgs.commons.NoisePlanePartition.SimplexParams;
 import micycle.pgs.commons.PEdge;
 import micycle.pgs.commons.PenroseTiling;
 import micycle.pgs.commons.RectangularSubdivision;
 import micycle.pgs.commons.SoftCells;
 import micycle.pgs.commons.SoftCells.TangentMode;
 import micycle.pgs.commons.SquareTriangleTiling;
+import micycle.pgs.commons.SubstrateCracks;
 import micycle.pgs.commons.TriangleSubdivision;
 import processing.core.PConstants;
 import processing.core.PShape;
@@ -254,8 +262,8 @@ public final class PGS_Tiling {
 	 * <li>forceOpposite == <code>true</code> → mostly long, quadrilateral strips
 	 * that span the full width or height of the rectangle.</li>
 	 * <li>forceOpposite == <code>false</code> → a richer variety of cell shapes
-	 * (triangles, trapezoids, L-shapes, etc.) that may not stretch all the way
-	 * across.</li>
+	 * (triangles, trapezoids and other convex polygons) that may not stretch all
+	 * the way across.</li>
 	 * </ul>
 	 * </p>
 	 *
@@ -318,12 +326,10 @@ public final class PGS_Tiling {
 	 * </ul>
 	 * </p>
 	 * 
-	 * @param width        the width of the plane
-	 * @param height       the height of the plane
-	 * @param arcs         the number of circles to seed along the boundary
-	 * @param circlePoints the number of linear segments used to approximate each
-	 *                     circle
-	 * @param seed         the random seed for reproducible circle placement & radii
+	 * @param width  the width of the plane
+	 * @param height the height of the plane
+	 * @param arcs   the number of circles to seed along the boundary
+	 * @param seed   the random seed for reproducible circle placement & radii
 	 * @return a GROUP PShape containing the polygonal faces formed by the plane
 	 *         plus the seeded circles
 	 * @since 2.1
@@ -373,7 +379,307 @@ public final class PGS_Tiling {
 		final Polygonizer polygonizer = new Polygonizer();
 		polygonizer.setCheckRingsValid(false);
 		polygonizer.add(UnaryUnionOp.union(polys));
-		return PGS_Conversion.toPShape(polygonizer.getPolygons());
+		@SuppressWarnings("unchecked")
+		Collection<Polygon> faces = polygonizer.getPolygons();
+		return PGS_Conversion.toPShape(faces);
+	}
+
+	/**
+	 * Divides the plane into organic, marbled regions by recursively splitting it
+	 * along curves that follow a simplex-noise direction field.
+	 * <p>
+	 * Starting from the whole plane, each region is split in two by a curve traced
+	 * through the noise field, alternating between roughly horizontal and roughly
+	 * vertical splits at each level. A region stops splitting once it reaches the
+	 * maximum depth or becomes too small or too thin. The result resembles marbled
+	 * paper or a stretched, flowing tessellation of a few hundred cells.
+	 * <p>
+	 * The defaults are scaled to the plane's dimensions, so the result looks the
+	 * same at any size: a noise feature size of 30% of the shorter side, 2 octaves,
+	 * a maximum depth of 9 (up to 512 cells), a maximum thinness of 18 and a
+	 * minimum cell size of 3% of the shorter side. The cells cover the plane
+	 * without overlapping. Cells that would pinch into lobes touching at a single
+	 * point are returned as separate cells, so every cell is a valid polygon.
+	 *
+	 * @param width  the width of the plane
+	 * @param height the height of the plane
+	 * @param seed   the random seed for the noise field (results are reproducible)
+	 * @return a GROUP PShape, where each child shape is one cell of the division
+	 * @see #noiseFieldDivision(double, double, double, int, int, double, double,
+	 *      long)
+	 * @since 2.3
+	 */
+	public static PShape noiseFieldDivision(double width, double height, long seed) {
+		final double minDim = Math.min(width, height);
+		return noiseFieldDivision(width, height, 0.3 * minDim, 2, 9, 18, 0.03 * minDim, seed);
+	}
+
+	/**
+	 * Divides the plane into organic, marbled regions by recursively splitting it
+	 * along curves that follow a simplex-noise direction field, with control over
+	 * the noise field and the stopping rules.
+	 * <p>
+	 * Starting from the whole plane, each region is split in two by a curve traced
+	 * through the noise field, alternating between roughly horizontal and roughly
+	 * vertical splits at each level. A region stops splitting once it reaches
+	 * {@code maxDepth}, becomes thinner than {@code maxThinness}, or becomes
+	 * smaller than {@code minCellSize}.
+	 * <p>
+	 * The cells cover the plane without overlapping. Cells that would pinch into
+	 * lobes touching at a single point are returned as separate cells, so every
+	 * cell is a valid polygon (at the float precision of PShape vertices).
+	 *
+	 * @param width       the width of the plane
+	 * @param height      the height of the plane
+	 * @param featureSize the approximate distance over which the noise field
+	 *                    changes direction. Smaller values give tighter swirls;
+	 *                    larger values give broad, sweeping flows. Must be
+	 *                    positive. 30% of the plane's shorter side is a good
+	 *                    starting point.
+	 * @param octaves     the number of noise octaves to combine (at least 1). More
+	 *                    octaves add finer wobble to the split curves.
+	 * @param maxDepth    the maximum recursion depth. The division has at most
+	 *                    2<sup>maxDepth</sup> cells; around 9 to 12 is typical.
+	 * @param maxThinness the thinness, as {@code perimeter / sqrt(area)}, above
+	 *                    which a cell is not split further. A square is 4 and a
+	 *                    circle about 3.5; values below 4 prevent almost all
+	 *                    splits. Low values (e.g. 8) leave large unsplit regions
+	 *                    beside dense ones; high values (e.g. 40) split elongated
+	 *                    cells further, giving a more uniform texture.
+	 * @param minCellSize the minimum cell size: a cell whose bounding box is
+	 *                    narrower than this, or whose area is below
+	 *                    {@code 2 * minCellSize²}, is not split further. Use 0 to
+	 *                    rely on the other limits only.
+	 * @param seed        the random seed for the noise field (results are
+	 *                    reproducible)
+	 * @return a GROUP PShape, where each child shape is one cell of the division
+	 * @see #noiseFieldDivision(double, double, long)
+	 * @since 2.3
+	 */
+	public static PShape noiseFieldDivision(double width, double height, double featureSize, int octaves, int maxDepth, double maxThinness, double minCellSize,
+			long seed) {
+		if (featureSize <= 0) {
+			throw new IllegalArgumentException("featureSize must be positive");
+		}
+		if (octaves < 1) {
+			throw new IllegalArgumentException("octaves must be at least 1");
+		}
+		final SimplexParams sp = new SimplexParams(featureSize, featureSize, octaves);
+		/*
+		 * The trace step is relative to the longest side, so a split curve (traced in
+		 * at most 1000 steps) can always cross the plane.
+		 */
+		final double curveStep = 0.002 * Math.max(width, height);
+		final double minSide = Math.max(0, minCellSize);
+		final PartitionParams pp = new PartitionParams(Math.max(0, maxDepth), 2 * minSide * minSide, maxThinness, curveStep, minSide);
+		final NoisePlanePartition npp = new NoisePlanePartition(width, height, seed, sp, pp);
+
+		final List<Geometry> cells = new ArrayList<>();
+		for (Polygon cell : npp.partitionParallel()) {
+			/*
+			 * Validate at float precision (as stored by PShape): nearly parallel split
+			 * curves can come closer than float precision, so a cell that is valid in
+			 * double precision may self-intersect once converted.
+			 */
+			roundToFloat(cell);
+			if (cell.isValid()) {
+				cells.add(cell);
+			} else {
+				// a split curve can pass through a narrow neck, pinching a cell into
+				// lobes that touch at a point; split such cells into valid lobes
+				for (Object part : PolygonExtracter.getPolygons(GeometryFixer.fix(cell))) {
+					final Polygon p = (Polygon) part;
+					roundToFloat(p);
+					if (!p.isEmpty() && p.isValid()) {
+						cells.add(p);
+					}
+				}
+			}
+		}
+
+		PShape division = toPShape(cells);
+		division = PGS_Conversion.setAllFillColor(division, Colors.WHITE);
+		division = PGS_Conversion.setAllStrokeColor(division, Colors.PINK, 2);
+		return division;
+	}
+
+	/**
+	 * Rounds a geometry's coordinates, in place, to float precision (the precision
+	 * of PShape vertices).
+	 */
+	private static void roundToFloat(Geometry g) {
+		g.apply(new org.locationtech.jts.geom.CoordinateSequenceFilter() {
+			@Override
+			public void filter(org.locationtech.jts.geom.CoordinateSequence seq, int i) {
+				seq.setOrdinate(i, 0, (float) seq.getX(i));
+				seq.setOrdinate(i, 1, (float) seq.getY(i));
+			}
+
+			@Override
+			public boolean isDone() {
+				return false;
+			}
+
+			@Override
+			public boolean isGeometryChanged() {
+				return true;
+			}
+		});
+	}
+
+	/**
+	 * Divides the plane into polygonal regions using a "substrate" crack growth
+	 * algorithm (inspired by Jared Tarbell's <i>Substrate</i>).
+	 * <p>
+	 * Cracks are grown sequentially: a handful of seed cracks begin at random
+	 * locations with random directions, then every subsequent crack begins at a
+	 * random point on a randomly chosen existing crack and travels
+	 * (near-)perpendicularly to it until it collides with another crack or the
+	 * plane boundary. The result resembles cracked pavement or urban street grids.
+	 * <p>
+	 * {@code minCrackSpacing} limits how finely the plane is subdivided. A
+	 * candidate crack is rejected if it would start within this distance of either
+	 * end of its parent crack or of an existing junction, if it would run alongside
+	 * another crack closer than this distance, or if it would be shorter than this
+	 * distance.
+	 *
+	 * @param width           the width of the plane
+	 * @param height          the height of the plane
+	 * @param cracks          the number of cracks to grow; the number of resulting
+	 *                        faces is of a similar magnitude
+	 * @param minCrackSpacing minimum spacing between cracks and junctions, in the
+	 *                        same units as {@code width} and {@code height}; larger
+	 *                        values give coarser, more evenly sized faces (and may
+	 *                        yield fewer cracks than requested). 0 disables the
+	 *                        spacing constraint. Must be non-negative.
+	 * @param seed            the random seed for reproducible crack placement
+	 * @return a GROUP PShape, where each child shape is a face bounded by the
+	 *         cracks
+	 * @see #substrateDivision(double, double, int, int, double, double, long)
+	 * @since 2.3
+	 */
+	public static PShape substrateDivision(final double width, final double height, final int cracks, double minCrackSpacing, final long seed) {
+		return substrateDivision(width, height, 3, cracks, Math.toRadians(2), minCrackSpacing, seed);
+	}
+
+	/**
+	 * Divides the plane into polygonal regions using a "substrate" crack growth
+	 * algorithm (inspired by Jared Tarbell's <i>Substrate</i>), with parameterised
+	 * seed crack count and spawn angle deviation.
+	 * <p>
+	 * Cracks are grown sequentially: {@code initialCracks} seed cracks begin at
+	 * random locations with random directions, then every subsequent crack begins
+	 * at a random point on a randomly chosen existing crack (weighted by crack
+	 * length) and travels perpendicularly to it — deviated by up to
+	 * {@code angleVariance} radians — until it collides with another crack or the
+	 * plane boundary.
+	 * <p>
+	 * An {@code angleVariance} of 0 produces strictly perpendicular cracks; since
+	 * seed cracks have random directions, the pattern comprises
+	 * {@code initialCracks} interlocking rectangular grids at random orientations.
+	 * Larger values (0.1+) produce progressively more chaotic, shard-like faces.
+	 *
+	 * @param width           the width of the plane
+	 * @param height          the height of the plane
+	 * @param initialCracks   number of seed cracks grown from random interior
+	 *                        points at random angles (at least 1)
+	 * @param cracks          the number of cracks to grow; the number of resulting
+	 *                        faces is of a similar magnitude
+	 * @param angleVariance   maximum absolute deviation, in radians, from a perfect
+	 *                        right angle when a crack spawns from its parent
+	 * @param minCrackSpacing minimum spacing between cracks and junctions, in the
+	 *                        same units as {@code width} and {@code height}; 0
+	 *                        disables the spacing constraint. Must be non-negative.
+	 *                        See
+	 *                        {@link #substrateDivision(double, double, int, double, long)}
+	 *                        for details.
+	 * @param seed            the random seed for reproducible crack placement
+	 * @return a GROUP PShape, where each child shape is a face bounded by the
+	 *         cracks
+	 * @since 2.3
+	 */
+	public static PShape substrateDivision(final double width, final double height, final int initialCracks, final int cracks, final double angleVariance,
+			final double minCrackSpacing, final long seed) {
+		final List<PEdge> edges = new SubstrateCracks(width, height, initialCracks, angleVariance, minCrackSpacing, seed).getCracks(cracks);
+
+		final PVector A = new PVector(0, 0);
+		final PVector B = new PVector((float) width, 0);
+		final PVector C = new PVector((float) width, (float) height);
+		final PVector D = new PVector(0, (float) height);
+		edges.add(new PEdge(A, B));
+		edges.add(new PEdge(B, C));
+		edges.add(new PEdge(C, D));
+		edges.add(new PEdge(D, A));
+
+		PShape division = PGS.polygonizeEdges(edges);
+		division = PGS_Conversion.setAllFillColor(division, Colors.WHITE);
+		division = PGS_Conversion.setAllStrokeColor(division, Colors.PINK, 2);
+		return division;
+	}
+
+	/**
+	 * Generates a classic <i>Gilbert tessellation</i> (also known as a random crack
+	 * network).
+	 * <p>
+	 * Cracks nucleate at random seed points, each with a random orientation, and
+	 * propagate simultaneously in two opposite directions at equal speed; a crack
+	 * stops growing (in a given direction) when it collides with a
+	 * previously-formed crack or the plane boundary. The resulting faces model
+	 * naturally-occurring processes such as mudcrack formation and needle-shaped
+	 * crystal growth.
+	 *
+	 * @param width  the width of the plane
+	 * @param height the height of the plane
+	 * @param cracks the number of crack seed points; sets pattern density (more
+	 *               cracks, smaller faces)
+	 * @param seed   the random seed for reproducible crack placement
+	 * @return a GROUP PShape, where each child shape is a face bounded by the
+	 *         cracks
+	 * @see #gilbertTessellation(double, double, int, int, double, double, long)
+	 *      parameterised gilbertTessellation()
+	 * @since 2.3
+	 */
+	public static PShape gilbertTessellation(final double width, final double height, final int cracks, final long seed) {
+		return gilbertTessellation(width, height, cracks, 2, 0, 0, seed);
+	}
+
+	/**
+	 * Generates a generalised <i>Gilbert tessellation</i>, parameterised by crack
+	 * arm count, growth speed variation and crack curvature.
+	 * <p>
+	 * Cracks nucleate at random seed points and propagate simultaneously outwards
+	 * as {@code arms} rays fanned evenly around each seed; a ray stops growing when
+	 * it collides with a previously-formed crack or the plane boundary. Since
+	 * cracks grow concurrently, the outcome of each collision depends on growth
+	 * timing (and hence on relative crack velocities).
+	 *
+	 * @param width             the width of the plane
+	 * @param height            the height of the plane
+	 * @param cracks            the number of crack seed points; sets pattern
+	 *                          density (more cracks, smaller faces)
+	 * @param arms              number of rays grown from each seed, fanned evenly
+	 *                          around it (at least 1). 2 is the classic model (long
+	 *                          cracks, T-junctions); 3 gives rounder, paving-like
+	 *                          cells; 4+ gives star junctions with wedge-shaped
+	 *                          faces. 1 leaves cracks dangling, so few faces form
+	 * @param velocityVariation crack growth speed variation, in [0, 1); speeds are
+	 *                          sampled from <code>[1-v, 1+v]</code>. Higher values
+	 *                          mix large panels with thin slivers. 0 is the classic
+	 *                          equal-speed model
+	 * @param curviness         maximum crack turn rate (1 = one full turn over
+	 *                          <code>max(width, height)</code>); each seed samples
+	 *                          from <code>[-curviness, curviness]</code>. 0 gives
+	 *                          straight fractures, ~1 rounded organic cells, 2+ a
+	 *                          tightly curled, marbled texture
+	 * @param seed              the random seed for reproducible crack placement
+	 * @return a GROUP PShape, where each child shape is a face bounded by the
+	 *         cracks
+	 * @since 2.3
+	 */
+	public static PShape gilbertTessellation(final double width, final double height, final int cracks, final int arms, final double velocityVariation,
+			final double curviness, final long seed) {
+		final GilbertTessellation gt = new GilbertTessellation(width, height, cracks, arms, null, velocityVariation, curviness, 0.5, seed);
+		return PGS_Conversion.toPShape(gt.computePolygons());
 	}
 
 	/**
@@ -400,6 +706,15 @@ public final class PGS_Tiling {
 
 	/**
 	 * Generates a hexagonal tiling of the plane.
+	 * <p>
+	 * Each hexagon is constructed independently, so the tiling is not a noded mesh:
+	 * corners shared by neighbouring hexagons are separate vertices, whose
+	 * coordinates may differ by float rounding error. Merge vertices with a small
+	 * tolerance if a connected mesh is needed. Hexagons are placed from the origin
+	 * until their position exceeds {@code width}/{@code height}, so the tiling
+	 * generally extends past the right and bottom edges of the plane (it is not
+	 * clipped). The left and top edges are ragged, leaving small gaps there that
+	 * are not covered by any hexagon.
 	 *
 	 * @param width      width of the tiling plane
 	 * @param height     height of the tiling plane
@@ -487,7 +802,7 @@ public final class PGS_Tiling {
 	 *
 	 * @param width    width of the tiling plane
 	 * @param height   height of the tiling plane
-	 * @param tileSize diameter of each tile
+	 * @param tileSize side length of each tile
 	 * @return a GROUP PShape, where each child shape is a tile of the tiling
 	 * @since 1.3.0
 	 */
@@ -501,7 +816,7 @@ public final class PGS_Tiling {
 	 *
 	 * @param width    width of the tiling plane
 	 * @param height   height of the tiling plane
-	 * @param tileSize diameter of each tile
+	 * @param tileSize side length of each tile
 	 * @param seed     the random seed
 	 * @return a GROUP PShape, where each child shape is a tile of the tiling
 	 * @since 1.3.0

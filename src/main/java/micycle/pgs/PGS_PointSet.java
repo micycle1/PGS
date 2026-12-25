@@ -34,6 +34,7 @@ import micycle.pgs.commons.GonHeuristic;
 import micycle.pgs.commons.GreedyTSP;
 import micycle.pgs.commons.PEdge;
 import micycle.pgs.commons.PoissonDistributionJRUS;
+import micycle.pgs.commons.SpectralNoise;
 import micycle.pgs.commons.ThomasPointProcess;
 import processing.core.PShape;
 import processing.core.PVector;
@@ -82,7 +83,7 @@ public final class PGS_PointSet {
 	 * @param points            list of points to filter
 	 * @param distanceTolerance a point that is within this distance of a previously
 	 *                          included point is not included in the output
-	 * @return
+	 * @return the points remaining after pruning
 	 */
 	public static List<PVector> prunePointsWithinDistance(List<PVector> points, double distanceTolerance) {
 		final PointMap<Object> tree = PointMap.Factory.createKdTree(IndexConfig.create(2).setDefensiveKeyCopy(false));
@@ -271,7 +272,9 @@ public final class PGS_PointSet {
 	 * @param points list of points to sort. a list requires at least 24 points to
 	 *               be sorted.
 	 * @return a sorted <b>copy</b> of the input list, having a different order
-	 *         according to points' Hilbert ranking of their (x, y) coordinate
+	 *         according to points' Hilbert ranking of their (x, y) coordinate. If
+	 *         the input has fewer than 24 points, the input list itself is returned
+	 *         (not a copy).
 	 * @since 1.3.0
 	 */
 	public static List<PVector> hilbertSort(List<PVector> points) {
@@ -343,7 +346,7 @@ public final class PGS_PointSet {
 	public static PVector weightedMedian(Collection<PVector> points) {
 		boolean allZero = points.stream().allMatch(p -> p.z == 0);
 		CoordinateXYZM[] wp = points.stream().map(p -> new CoordinateXYZM(p.x, p.y, 0, allZero ? 1 : p.z)).toArray(CoordinateXYZM[]::new);
-		Coordinate median = GeometricMedian.median(wp, 1e-3, 50);
+		Coordinate median = GeometricMedian.median(wp, 1e-9, 1000);
 		return new PVector((float) median.x, (float) median.y);
 	}
 
@@ -356,7 +359,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
-	 * @return
+	 * @return a list of points randomly distributed within the bounds
 	 * @see #random(double, double, double, double, int, long) seeded random()
 	 */
 	public static List<PVector> random(double xMin, double yMin, double xMax, double yMax, int n) {
@@ -374,7 +377,7 @@ public final class PGS_PointSet {
 	 * @param n    number of points to generate
 	 * @param seed number used to initialize the underlying pseudorandom number
 	 *             generator
-	 * @return
+	 * @return a list of points randomly distributed within the bounds
 	 * @see #random(double, double, double, double, int) non-seeded random()
 	 */
 	public static List<PVector> random(double xMin, double yMin, double xMax, double yMax, int n, long seed) {
@@ -419,7 +422,7 @@ public final class PGS_PointSet {
 	 * @param n       number of points to generate
 	 * @param seed    number used to initialize the underlying pseudorandom number
 	 *                generator
-	 * @return
+	 * @return a list of points with a Gaussian distribution
 	 * @see #gaussian(double, double, double, int) non-seeded gaussian()
 	 */
 	public static List<PVector> gaussian(double centerX, double centerY, double sd, int n, long seed) {
@@ -457,15 +460,21 @@ public final class PGS_PointSet {
 	}
 
 	/**
-	 * Generates a hexagon grid/lattice of points that lie within a bounding
+	 * Generates a staggered (hexagon-like) grid of points over a bounding
 	 * rectangle.
-	 * 
+	 * <p>
+	 * Note: odd rows are shifted half a column to the <i>left</i>, so their first
+	 * point lies at {@code xMin - h/2}, outside the rectangle, while rows may stop
+	 * short of {@code xMax} by up to one column. Rows are spaced {@code h·2/√5}
+	 * apart, which is close to, but not exactly, a regular (equilateral) hexagonal
+	 * lattice. The number of points produced is approximately {@code n}.
+	 *
 	 * @param xMin x-coordinate of boundary minimum
 	 * @param yMin y-coordinate of boundary minimum
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
-	 * @param n    number of points to generate
-	 * @return
+	 * @param n    approximate number of points to generate
+	 * @return list of grid points
 	 * @see #hexGrid(double, double, double, double, double) hexGrid() where
 	 *      inter-point distance is specified
 	 */
@@ -486,14 +495,23 @@ public final class PGS_PointSet {
 	}
 
 	/**
-	 * Generates a hexagon grid of points that lie within a bounding rectangle.
-	 * 
+	 * Generates a staggered (hexagon-like) grid of points over a bounding
+	 * rectangle.
+	 * <p>
+	 * Note: odd rows are shifted half a column to the <i>left</i>, so their first
+	 * point lies at {@code xMin - pointDistance/2}, outside the rectangle, while
+	 * rows may stop short of {@code xMax} by up to one column. Both columns and
+	 * rows are spaced {@code pointDistance} apart, so this is a staggered square
+	 * grid rather than a regular (equilateral) hexagonal lattice: diagonal
+	 * neighbours are about {@code 1.118·pointDistance} apart.
+	 *
 	 * @param xMin          x-coordinate of boundary minimum
 	 * @param yMin          y-coordinate of boundary minimum
 	 * @param xMax          x-coordinate of boundary maximum
 	 * @param yMax          y-coordinate of boundary maximum
-	 * @param pointDistance inter-point distance
-	 * @return
+	 * @param pointDistance horizontal distance between points in a row, and
+	 *                      vertical distance between rows
+	 * @return list of grid points
 	 * @see #hexGrid(double, double, double, double, int) hexGrid() where number of
 	 *      points is specified
 	 */
@@ -606,7 +624,7 @@ public final class PGS_PointSet {
 	 * @param xMax    x-coordinate of boundary maximum
 	 * @param yMax    y-coordinate of boundary maximum
 	 * @param minDist minimum euclidean distance between any two points
-	 * @return
+	 * @return a Poisson-disk sampled point set
 	 * @see #poisson(double, double, double, double, double, long) seeded poisson()
 	 */
 	public static List<PVector> poisson(double xMin, double yMin, double xMax, double yMax, double minDist) {
@@ -629,7 +647,7 @@ public final class PGS_PointSet {
 	 * @param minDist minimum euclidean distance between any two points
 	 * @param seed    number used to initialize the underlying pseudorandom number
 	 *                generator
-	 * @return
+	 * @return a Poisson-disk sampled point set
 	 * @see #poisson(double, double, double, double, double) non-seeded poisson()
 	 */
 	public static List<PVector> poisson(double xMin, double yMin, double xMax, double yMax, double minDist, long seed) {
@@ -651,7 +669,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    target size of poisson point set
-	 * @return
+	 * @return a Poisson-disk sampled point set of (approximately) n points
 	 * @see #poissonN(double, double, double, double, int, long)
 	 */
 	public static List<PVector> poissonN(double xMin, double yMin, double xMax, double yMax, int n) {
@@ -674,11 +692,113 @@ public final class PGS_PointSet {
 	 * @param n    target size of poisson point set
 	 * @param seed number used to initialize the underlying pseudorandom number
 	 *             generator
-	 * @return
+	 * @return a Poisson-disk sampled point set of (approximately) n points
 	 */
 	public static List<PVector> poissonN(double xMin, double yMin, double xMax, double yMax, int n, long seed) {
 		final PoissonDistributionJRUS pd = new PoissonDistributionJRUS(seed);
 		return pd.generate(xMin, yMin, xMax, yMax, n);
+	}
+
+	/**
+	 * Controls how evenly the points spread out or how tightly they cluster.
+	 *
+	 * @since 2.3
+	 */
+	public enum SpectralNoiseType {
+		/** Even spacing without a regular grid. */
+		BLUE,
+		/** Loose clusters with space between neighbouring points. */
+		PINK,
+		/** Tight clusters separated by larger gaps. */
+		RED
+	}
+
+	/**
+	 * Generates exactly {@code n} points in a tileable blue, pink or red noise
+	 * pattern.
+	 *
+	 * @param xMin x-coordinate of boundary minimum
+	 * @param yMin y-coordinate of boundary minimum
+	 * @param xMax x-coordinate of boundary maximum
+	 * @param yMax y-coordinate of boundary maximum
+	 * @param n    number of points to generate
+	 * @param type target distribution
+	 * @return n points after 100 simulation steps
+	 * @see #spectralNoise(double, double, double, double, int, SpectralNoiseType, long)
+	 * @since 2.3
+	 */
+	public static List<PVector> spectralNoise(double xMin, double yMin, double xMax, double yMax, int n, SpectralNoiseType type) {
+		return spectralNoise(xMin, yMin, xMax, yMax, n, type, System.nanoTime());
+	}
+
+	/**
+	 * Generates exactly {@code n} points in a rectangle that tiles seamlessly.
+	 * Nearby points repel each other, giving blue noise its even spacing.
+	 * In pink and red noise, points also move towards cluster centres. Pink
+	 * noise forms loose groups and red noise forms tighter groups with larger gaps.
+	 * <p>
+	 * Use {@link #poisson(double, double, double, double, double, long) poisson()}
+	 * if you need a guaranteed minimum distance between points.
+	 * <p>
+	 * Based on Venu and Padrón-Griffe,
+	 * <a href="https://doi.org/10.2312/sr.20261006">A Dynamical System for
+	 * Spectral Noise Synthesis</a> (2026).
+	 *
+	 * @param xMin x-coordinate of boundary minimum
+	 * @param yMin y-coordinate of boundary minimum
+	 * @param xMax x-coordinate of boundary maximum
+	 * @param yMax y-coordinate of boundary maximum
+	 * @param n    number of points to generate
+	 * @param type target distribution
+	 * @param seed random seed
+	 * @return n points after 100 simulation steps
+	 * @see #spectralNoise(double, double, double, double, int, double, long)
+	 * @since 2.3
+	 */
+	public static List<PVector> spectralNoise(double xMin, double yMin, double xMax, double yMax, int n, SpectralNoiseType type, long seed) {
+		return SpectralNoise.simulate(random(xMin, yMin, xMax, yMax, n, seed), xMin, yMin, xMax, yMax, type, 100, seed);
+	}
+
+	/**
+	 * Generates {@code n} points with a continuous blend from blue (0) through
+	 * pink (0.5) to red (1) noise.
+	 *
+	 * @param xMin  x-coordinate of boundary minimum
+	 * @param yMin  y-coordinate of boundary minimum
+	 * @param xMax  x-coordinate of boundary maximum
+	 * @param yMax  y-coordinate of boundary maximum
+	 * @param n     number of points to generate
+	 * @param blend position on the blue-pink-red scale in [0, 1]
+	 * @return n points after 100 simulation steps
+	 * @see #spectralNoise(double, double, double, double, int, double, long)
+	 * @since 2.3
+	 */
+	public static List<PVector> spectralNoise(double xMin, double yMin, double xMax, double yMax, int n, double blend) {
+		return spectralNoise(xMin, yMin, xMax, yMax, n, blend, System.nanoTime());
+	}
+
+	/**
+	 * Generates {@code n} points in a tileable pattern. Increase {@code blend}
+	 * from 0 to 0.5 to group evenly spaced points into loose clusters, then
+	 * towards 1 to tighten the clusters and widen the gaps between them.
+	 * With the same seed, 0, 0.5 and 1 reproduce the blue, pink and red
+	 * {@link SpectralNoiseType} presets exactly.
+	 * <p>
+	 * Small changes in {@code blend} can move individual points abruptly.
+	 *
+	 * @param xMin  x-coordinate of boundary minimum
+	 * @param yMin  y-coordinate of boundary minimum
+	 * @param xMax  x-coordinate of boundary maximum
+	 * @param yMax  y-coordinate of boundary maximum
+	 * @param n     number of points to generate
+	 * @param blend position on the blue-pink-red scale in [0, 1]
+	 * @param seed  random seed
+	 * @return n points after 100 simulation steps
+	 * @see #spectralNoise(double, double, double, double, int, SpectralNoiseType, long)
+	 * @since 2.3
+	 */
+	public static List<PVector> spectralNoise(double xMin, double yMin, double xMax, double yMax, int n, double blend, long seed) {
+		return SpectralNoise.simulate(random(xMin, yMin, xMax, yMax, n, seed), xMin, yMin, xMax, yMax, blend, 100, seed);
 	}
 
 	/**
@@ -722,7 +842,7 @@ public final class PGS_PointSet {
 	 * @param n       number of points to generate
 	 * @param radius  radius of circular phyllotaxis extent (max distance of a point
 	 *                from the center position)
-	 * @return
+	 * @return a phyllotaxis (sunflower spiral) point set
 	 */
 	public static List<PVector> phyllotaxis(double centerX, double centerY, int n, double radius) {
 		return phyllotaxis(centerX, centerY, n, radius, 2 * Math.PI - GOLDEN_ANGLE);
@@ -739,7 +859,7 @@ public final class PGS_PointSet {
 	 * @param radius  radius of circular phyllotaxis extent (max distance of a point
 	 *                from the center position)
 	 * @param theta   angle (in radians) to turn after each point placement
-	 * @return
+	 * @return a phyllotaxis (sunflower spiral) point set
 	 */
 	public static List<PVector> phyllotaxis(double centerX, double centerY, int n, double radius, double theta) {
 		final double fillArea = radius * radius * Math.PI; // calculate area to be filled
@@ -784,7 +904,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
-	 * @return
+	 * @return a plastic-sequence low-discrepancy point set
 	 */
 	public static List<PVector> plasticLDS(double xMin, double yMin, double xMax, double yMax, int n) {
 		// https://github.com/Atrix256/SampleZoo/blob/master/src/families/_2d/samples/irrational_numbers/irrational_numbers.cpp
@@ -819,7 +939,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
-	 * @return
+	 * @return a jittered plastic-sequence low-discrepancy point set
 	 * @see #plasticJitteredLDS(double, double, double, double, int, long) seeded
 	 *      irrationalJitteredLDS()
 	 */
@@ -845,7 +965,7 @@ public final class PGS_PointSet {
 	 * @param n    number of points to generate
 	 * @param seed number used to initialize the underlying pseudorandom number
 	 *             generator
-	 * @return
+	 * @return a jittered plastic-sequence low-discrepancy point set
 	 * @see #plasticJitteredLDS(double, double, double, double, int) non-seeded
 	 *      irrationalJitteredLDS()
 	 */
@@ -883,7 +1003,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
-	 * @return
+	 * @return a Halton-sequence low-discrepancy point set
 	 */
 	public static List<PVector> haltonLDS(double xMin, double yMin, double xMax, double yMax, int n) {
 		final double w = xMax - xMin;
@@ -916,7 +1036,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
-	 * @return
+	 * @return a Hammersley-sequence low-discrepancy point set
 	 */
 	public static List<PVector> hammersleyLDS(double xMin, double yMin, double xMax, double yMax, int n) {
 		final double w = xMax - xMin;
@@ -952,7 +1072,7 @@ public final class PGS_PointSet {
 	 * @param xMax x-coordinate of boundary maximum
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
-	 * @return
+	 * @return an N-rooks low-discrepancy point set
 	 * @see #nRooksLDS(double, double, double, double, int, long)
 	 */
 	public static List<PVector> nRooksLDS(double xMin, double yMin, double xMax, double yMax, int n) {
@@ -976,7 +1096,7 @@ public final class PGS_PointSet {
 	 * @param n    number of points to generate
 	 * @param seed number used to initialize the underlying pseudorandom number
 	 *             generator
-	 * @return
+	 * @return an N-rooks low-discrepancy point set
 	 * @see #nRooksLDS(double, double, double, double, int)
 	 */
 	public static List<PVector> nRooksLDS(double xMin, double yMin, double xMax, double yMax, int n, long seed) {
@@ -1017,7 +1137,7 @@ public final class PGS_PointSet {
 	 * @param yMax y-coordinate of boundary maximum
 	 * @param n    number of points to generate
 	 * @since 1.4.0
-	 * @return
+	 * @return a Sobol-sequence low-discrepancy point set
 	 */
 	public static List<PVector> sobolLDS(double xMin, double yMin, double xMax, double yMax, int n) {
 		final double w = xMax - xMin;

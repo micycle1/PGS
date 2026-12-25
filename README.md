@@ -250,10 +250,14 @@ Much of the functionality (but by no means all) is demonstrated below:
   </tr>
     <tr>
     <td align="center" valign="center" colspan="2"><b>Isolines from function</td>
+    <td align="center" valign="center"><b>Kerf</td>
+    <td align="center" valign="center"><b>Flow Contours</td>
   </tr>
   <tr>
     <td valign="top"><img src="resources/contour/isolinesFromFunction1.gif"></td>
     <td valign="top"><img src="resources/contour/isolinesFromFunction2.gif"></td>
+    <td valign="top"><img src="resources/contour/kerf.png"></td>
+    <td valign="top"><img src="resources/contour/flowContours.png"></td>
   </tr>
 </table>
 
@@ -618,36 +622,37 @@ Much of the functionality (but by no means all) is demonstrated below:
 <table>
   <tr>
     <td align="center" valign="center"><b>Maximum Inscribed Circle</td>
-    <td align="center" valign="center"><b>Minimum Bounding Rectangle</td>
+    <td align="center" valign="center"><b>Minimum Bounding Circle</td>
     <td align="center" valign="center"><b>Maximum Inscribed Rectangle</td>
-    <td align="center" valign="center"><b>Maximum Perimeter Square</td>
+    <td align="center" valign="center"><b>Minimum Bounding Rectangle</td>
   </tr>
   <tr>
     <td valign="top"><img src="resources/optimisation/inscribedCircle.gif"></td>
-    <td valign="top"><img src="resources/optimisation/minimumBoundingRectangle.png"></td>
-    <td valign="top"><img src="resources/optimisation/mir.png"></td>
-    <td valign="top" ><img src="resources/optimisation/mis.png"></td>
-  </tr>
-
-  <tr>
-    <td align="center" valign="center"><b>Maximum Inscribed Triangle</td>
-    <td align="center" valign="center"><b>Minimum Bounding Circle</td>
-    <td align="center" valign="center" colspan="2"><b>Minimum Bounding Ellipse</td>
-  </tr>
-  <tr>
-    <td valign="top"><img src="resources/optimisation/mit.png"></td>
     <td valign="top"><img src="resources/optimisation/minimumBoundingCircle.png"></td>
-    <td valign="top"><img src="resources/optimisation/mbe1.png"></td>
-    <td valign="top" ><img src="resources/optimisation/mbe2.png"></td>
+    <td valign="top"><img src="resources/optimisation/mir.png"></td>
+    <td valign="top"><img src="resources/optimisation/minimumBoundingRectangle.png"></td>
   </tr>
 
   <tr>
+    <td align="center" valign="center"><b>Maximum Inscribed Ellipse</td>
+    <td align="center" valign="center"><b>Minimum Bounding Ellipse</td>
+    <td align="center" valign="center"><b>Maximum Inscribed Triangle</td>
     <td align="center" valign="center"><b>Minimum Bounding Triangle</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="resources/optimisation/MIE.png"></td>
+    <td valign="top"><img src="resources/optimisation/mbe1.png"></td>
+    <td valign="top"><img src="resources/optimisation/mit.png"></td>
+    <td valign="top"><img src="resources/optimisation/mbt.png"></td>
+  </tr>
+
+  <tr>
+    <td align="center" valign="center"><b>Maximum Perimeter Square</td>
     <td align="center" valign="center"><b>Minimum-width Annulus</td>
     <td align="center" valign="center" colspan="2"><b>Problem of Apollonius</td>
   </tr>
   <tr>
-    <td valign="top" width="25%"><img src="resources/optimisation/mbt.png"></td>
+    <td valign="top" width="25%"><img src="resources/optimisation/mis.png"></td>
     <td valign="top" width="25%"><img src="resources/optimisation/minWidthAnnulus.png"></td>
     <td valign="top"><img src="resources/optimisation/apollonius1.gif"></td>
     <td valign="top"><img src="resources/optimisation/apollonius2.gif"></td>
@@ -690,11 +695,13 @@ Much of the functionality (but by no means all) is demonstrated below:
   </tr>
 
   <tr>
+    <td align="center" valign="center"><b>Visibility Point</td>
     <td align="center" valign="center"><b>Hilbert Sort Faces</td>
     <td align="center" valign="center"><b>Spiral Sort Faces</td>
     <td align="center" valign="center"><b>Centroid Sort Faces</td>
   </tr>
   <tr>
+    <td valign="top" width="25%"><img src="resources/optimisation/visibilityPoint.gif"></td>
     <td valign="top" width="25%"><img src="resources/optimisation/hilbertSortFaces.gif"></td>
     <td valign="top" width="25%"><img src="resources/optimisation/spiralSort.gif"></td>
     <td valign="top" width="25%"><img src="resources/optimisation/centroidSort.gif"></td>
@@ -710,10 +717,10 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td align="center" valign="center" colspan="2"><b>Trinscribed</td>
   </tr>
   <tr>
-    <td valign="top"><img src="resources/circle_packing/frontChain1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/frontChain2.png"></td>
-    <td valign="top"><img src="resources/circle_packing/inscribed1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/inscribed2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/frontChain1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/frontChain2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/inscribed1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/inscribed2.png"></td>
   </tr>
 
   <tr>
@@ -721,10 +728,10 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td align="center" valign="center" colspan="2"><b>Stochastic</td>
   </tr>
   <tr>
-    <td valign="top"><img src="resources/circle_packing/maxInscribed2.png"></td>
-    <td valign="top"><img src="resources/circle_packing/maxInscribed1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/pack1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/pack2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/maxInscribed2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/maxInscribed1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/pack1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/pack2.png"></td>
   </tr>
 
   <tr>
@@ -732,10 +739,10 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td align="center" valign="center" colspan="2"><b>Square Lattice</td>
   </tr>
   <tr>
-    <td valign="top"><img src="resources/circle_packing/repulsion1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/repulsion2.png"></td>
-    <td valign="top"><img src="resources/circle_packing/squareLattice1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/squareLattice2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/repulsion1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/repulsion2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/squareLattice1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/squareLattice2.png"></td>
   </tr>
 
   <tr>
@@ -743,17 +750,19 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td align="center" valign="center" colspan="2"><b>Tangency Pack</td>
   </tr>
   <tr>
-    <td valign="top"><img src="resources/circle_packing/hexLattice1.png"></td>
-    <td valign="top"><img src="resources/circle_packing/hexLattice2.png"></td>
-    <td valign="top"><img src="resources/circle_packing/tangentPack.gif"></td>
-    <td valign="top"><img src="resources/circle_packing/tangentPack1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/hexLattice1.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/hexLattice2.png"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/tangentPack.gif"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/tangentPack1.png"></td>
   </tr>
 
   <tr>
-    <td align="center" valign="center" colspan="2"><b>Obstacle</td>
+    <td align="center" valign="center"><b>Obstacle</td>
+    <td align="center" valign="center"><b>Fill</td>
   </tr>
   <tr>
-    <td valign="top"><img src="resources/circle_packing/obstaclePack.gif"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/obstaclePack.gif"></td>
+    <td valign="top" width="25%"><img src="resources/circle_packing/fillPack.gif"></td>
   </tr>
 </table>
 
@@ -902,31 +911,33 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td align="center" valign="center"><b>Sobol LDS</td>
     <td align="center" valign="center"><b>N-Rooks LDS</td>
     <td align="center" valign="center"><b>Thomas Clusters</td>
-    <td align="center" valign="center"><b>Hilbert Sort</td>
+    <td align="center" valign="center"><b>Spectral Noise</td>
   </tr>
   <tr>
     <td valign="top" width="25%"><img src="resources/point_set/sobolLDS.gif"></td>
     <td valign="top" width="25%"><img src="resources/point_set/nRooksLDS.png"></td>
     <td valign="top" width="25%"><img src="resources/point_set/thomas.gif"></td>
-    <td valign="top" width="25%"><img src="resources/point_set/hilbertSort.gif"></td>
+    <td valign="top" width="25%"><img src="resources/point_set/spectral.png" alt="Evenly spaced blue noise points"></td>
   </tr>
   <tr>
+    <td align="center" valign="center"><b>Hilbert Sort</td>
     <td align="center" valign="center"><b>EMST</td>
     <td align="center" valign="center"><b>Shortest Tour (TSP)</td>
     <td align="center" valign="center"><b>Cluster</td>
-    <td align="center" valign="center"><b>Weighted Median</td>
   </tr>
   <tr>
+    <td valign="top" width="25%"><img src="resources/point_set/hilbertSort.gif"></td>
     <td valign="top" width="25%"><img src="resources/point_set/emst.png"></td>
     <td valign="top" width="25%"><img src="resources/point_set/tsp.png"></td>
     <td valign="top" width="25%"><img src="resources/point_set/cluster.png"></td>
-    <td valign="top" width="25%"><img src="resources/point_set/weightedMedian.png"></td>
   </tr>
   <tr>
+    <td align="center" valign="center"><b>Weighted Median</td>
     <td align="center" valign="center"><b>Distance Prune</td>
     <td align="center" valign="center"><b>k Centers</td>
   </tr>
   <tr>
+    <td valign="top" width="25%"><img src="resources/point_set/weightedMedian.png"></td>
     <td valign="top" width="25%"><img src="resources/point_set/removeWithinDistance.gif"></td>
     <td valign="top" width="25%"><img src="resources/point_set/kCenters.gif"></td>
   </tr>
@@ -1012,11 +1023,16 @@ Much of the functionality (but by no means all) is demonstrated below:
     <td valign="top" width="25%"><img src="resources/tiling/aztecDiamond.png"></td>
   </tr>
   <tr>
-    <td align="center" valign="center" colspan="2"><b>Auxetic Tiling</td>
+    <td align="center" valign="center"><b>Auxetic Tiling</td>
+    <td align="center" valign="center"><b>Substrate Division</td>
+    <td align="center" valign="center"><b>Noise Field Division</td>
+    <td align="center" valign="center"><b>Gilbert Tessellation</td>
   </tr>
   <tr>
     <td valign="top" width="25%"><img src="resources/tiling/auxetic1.png"></td>
-    <td valign="top" width="25%"><img src="resources/tiling/auxetic2.png"></td>
+    <td valign="top" width="25%"><img src="resources/tiling/substrateDivision.png"></td>
+    <td valign="top" width="25%"><img src="resources/tiling/noiseFieldDivision.png"></td>
+    <td valign="top" width="25%"><img src="resources/tiling/gilbert.png"></td>
   </tr>
 </table>
 

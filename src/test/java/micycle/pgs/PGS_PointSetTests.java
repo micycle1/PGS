@@ -158,4 +158,79 @@ class PGS_PointSetTests {
 		return len;
 	}
 
+	@Test
+	void testWeightedMedianIsNotMean() {
+		List<PVector> points = List.of(new PVector(0, 0), new PVector(0, 1), new PVector(1, 0), new PVector(100, 100));
+		assertMedianOptimal(points);
+		PVector median = PGS_PointSet.weightedMedian(points);
+		assertTrue(median.x < 1 && median.y < 1); // unlike the mean (25.25, 25.25)
+	}
+
+	@Test
+	void testWeightedMedianOptimal() {
+		Random r = new Random(1337);
+		for (int i = 0; i < 100; i++) {
+			List<PVector> points = new ArrayList<>();
+			int n = 3 + r.nextInt(20);
+			for (int j = 0; j < n; j++) {
+				points.add(new PVector(r.nextFloat() * 100, r.nextFloat() * 100, 0.05f + r.nextFloat() * 5));
+			}
+			assertMedianOptimal(points);
+		}
+	}
+
+	@Test
+	void testWeightedMedianScaleInvariant() {
+		// for a convex quad, the median is the intersection of its diagonals
+		for (float scale : new float[] { 1, 1000 }) {
+			List<PVector> points = List.of(new PVector(0, 0), new PVector(scale, 0), new PVector(scale, scale), new PVector(0, 0.1f * scale));
+			PVector median = PGS_PointSet.weightedMedian(points);
+			assertEquals(1 / 11d, median.x / scale, 0.01);
+			assertEquals(1 / 11d, median.y / scale, 0.01);
+		}
+	}
+
+	@Test
+	void testWeightedMedianStartsOnLightPoint() {
+		// the mean (the initial guess) coincides with a point of low weight that isn't
+		// the median
+		List<PVector> points = List.of(new PVector(0, 0, 0.1f), new PVector(-1, 0, 6), new PVector(1, 1, 2), new PVector(1, -1, 2),
+				new PVector(2, 0, 1));
+		assertMedianOptimal(points);
+	}
+
+	@Test
+	void testWeightedMedianIgnoresZeroWeights() {
+		List<PVector> points = List.of(new PVector(0, 0, 1), new PVector(10, 0, 1), new PVector(10, 10, 1), new PVector(0, 10, 1), new PVector(5, 5, 0),
+				new PVector(500, 500, 0));
+		PVector median = PGS_PointSet.weightedMedian(points);
+		assertEquals(5, median.x, 1e-3);
+		assertEquals(5, median.y, 1e-3);
+	}
+
+	/**
+	 * Asserts that no input point, nor any point near the median, has a
+	 * (meaningfully) smaller sum of weighted distances than the median.
+	 */
+	private static void assertMedianOptimal(List<PVector> points) {
+		PVector median = PGS_PointSet.weightedMedian(points);
+		double cost = medianCost(points, median);
+		double limit = cost * (1 - 1e-3);
+		for (PVector p : points) {
+			assertTrue(medianCost(points, p) >= limit);
+		}
+		for (double d : new double[] { 0.1, 1, 10 }) {
+			for (int i = 0; i < 16; i++) {
+				double a = i * Math.PI / 8;
+				PVector q = new PVector((float) (median.x + d * Math.cos(a)), (float) (median.y + d * Math.sin(a)));
+				assertTrue(medianCost(points, q) >= limit);
+			}
+		}
+	}
+
+	private static double medianCost(List<PVector> points, PVector c) {
+		boolean unweighted = points.stream().allMatch(p -> p.z == 0);
+		return points.stream().mapToDouble(p -> (unweighted ? 1 : p.z) * Math.hypot(p.x - c.x, p.y - c.y)).sum();
+	}
+
 }

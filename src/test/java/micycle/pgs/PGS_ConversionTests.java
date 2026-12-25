@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Shape;
+import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 import org.locationtech.jts.geom.Coordinate;
@@ -20,8 +21,10 @@ import org.locationtech.jts.geom.PrecisionModel;
 import micycle.pgs.PGS_Conversion.PShapeData;
 import micycle.pgs.color.ColorUtils;
 import processing.core.PConstants;
+import processing.core.PGraphics;
 import processing.core.PShape;
 import processing.core.PVector;
+import processing.core.PMatrix2D;
 
 class PGS_ConversionTests {
 
@@ -734,6 +737,195 @@ class PGS_ConversionTests {
 
 	private static boolean pointsAreEqual(Coordinate c, PVector p) {
 		return (c.x == p.x && c.y == p.y);
+	}
+
+	@Test
+	void testArcPrimitive() {
+		// angles are absolute, measured from +x towards +y
+		Geometry g = fromPShape(arc(0, 0, 200, 200, 0, PConstants.HALF_PI));
+		assertTrue(g.isValid());
+		assertEquals(Math.PI * 100 * 100 / 4, g.getArea(), 20);
+		assertEnvelope(g, 0, 0, 100, 100);
+
+		g = fromPShape(arc(50, 20, 200, 200, PConstants.HALF_PI, PConstants.PI)); // start != 0
+		assertEquals(Math.PI * 100 * 100 / 4, g.getArea(), 20);
+		assertEnvelope(g, -50, 20, 50, 120);
+
+		g = fromPShape(arc(0, 0, 200, 100, -PConstants.HALF_PI, 0)); // negative start, elliptical
+		assertEquals(Math.PI * 100 * 50 / 4, g.getArea(), 20);
+		assertEnvelope(g, 0, -50, 100, 0);
+	}
+
+	@Test
+	void testArcPrimitiveExtents() {
+		for (float stop : new float[] { PConstants.TWO_PI, 3 * PConstants.TWO_PI }) { // full ellipse
+			Geometry g = fromPShape(arc(0, 0, 200, 200, 0, stop));
+			assertTrue(g.isValid());
+			assertEquals(Math.PI * 100 * 100, g.getArea(), 100);
+		}
+		// Processing draws nothing when stop <= start
+		assertTrue(fromPShape(arc(0, 0, 200, 200, 1, 1)).isEmpty());
+		assertTrue(fromPShape(arc(0, 0, 200, 200, 2, 1)).isEmpty());
+	}
+
+	@Test
+	void testArcPrimitiveModes() {
+		final double pie = Math.PI * 100 * 100 / 4;
+		final double segment = pie - 100 * 100 / 2;
+		assertEquals(pie, fromPShape(arc(0, 0, 200, 200, 0, PConstants.HALF_PI, PConstants.PIE)).getArea(), 20);
+		assertEquals(segment, fromPShape(arc(0, 0, 200, 200, 0, PConstants.HALF_PI, PConstants.CHORD)).getArea(), 20);
+		assertEquals(segment, fromPShape(arc(0, 0, 200, 200, 0, PConstants.HALF_PI, PConstants.OPEN)).getArea(), 20);
+	}
+
+	@Test
+	void testCopyPrimitive() {
+		final PShape[] primitives = { new PShape(new PGraphics(), PConstants.RECT, 10, 20, 30, 40), new PShape(new PGraphics(), PConstants.ELLIPSE, 10, 20, 30, 40),
+				new PShape(new PGraphics(), PConstants.TRIANGLE, 0, 0, 10, 0, 0, 10), new PShape(new PGraphics(), PConstants.QUAD, 0, 0, 10, 0, 10, 10, 0, 10),
+				arc(0, 0, 200, 200, 0, 1), new PShape(new PGraphics(), PConstants.POINT, 5, 6) };
+		for (PShape primitive : primitives) {
+			primitive.setFill(1337);
+			primitive.translate(100, 50);
+			PShape copy = PGS_Conversion.copy(primitive);
+			assertEquals(PShape.PRIMITIVE, copy.getFamily());
+			assertEquals(primitive.getKind(), copy.getKind());
+			assertEquals(1337, new PShapeData(copy).fillColor);
+			assertFalse(fromPShape(copy).isEmpty());
+			assertTrue(fromPShape(primitive).equalsExact(fromPShape(copy)));
+
+			// changing the copy shouldn't change the original
+			Geometry before = fromPShape(primitive);
+			copy.translate(7, 7);
+			assertTrue(before.equalsExact(fromPShape(primitive)));
+		}
+	}
+
+	@Test
+	void testCopyGeometryKinds() {
+		PShape points = PGS_Conversion.toPointsPShape(new PVector(1, 2), new PVector(3, 4), new PVector(5, 6));
+		PShape copy = PGS_Conversion.copy(points);
+		assertEquals(PConstants.POINTS, copy.getKind());
+		assertEquals(3, copy.getVertexCount());
+		assertTrue(fromPShape(points).equalsExact(fromPShape(copy)));
+		copy.setVertex(0, -999, -999); // shouldn't change original
+		assertEquals(1, points.getVertexX(0));
+
+		PShape lines = new PShape(PShape.GEOMETRY);
+		lines.beginShape(PConstants.LINES);
+		lines.vertex(0, 0);
+		lines.vertex(1, 1);
+		lines.vertex(5, 5);
+		lines.vertex(9, 5);
+		lines.endShape();
+		copy = PGS_Conversion.copy(lines);
+		assertEquals(PConstants.LINES, copy.getKind());
+		assertTrue(fromPShape(lines).equalsExact(fromPShape(copy)));
+	}
+
+	private static PShape arc(float... params) {
+		return new PShape(new PGraphics(), PConstants.ARC, params);
+	}
+
+	private static void assertEnvelope(Geometry g, double minX, double minY, double maxX, double maxY) {
+		assertEquals(minX, g.getEnvelopeInternal().getMinX(), 0.1);
+		assertEquals(minY, g.getEnvelopeInternal().getMinY(), 0.1);
+		assertEquals(maxX, g.getEnvelopeInternal().getMaxX(), 0.1);
+		assertEquals(maxY, g.getEnvelopeInternal().getMaxY(), 0.1);
+	}
+
+	@Test
+	void testCopyKeepsTransform() {
+		PShape path = PGS_Construction.createRect(0, 0, 10, 20, 0);
+		path.translate(100, 50);
+		path.rotate(0.5f);
+		path.scale(2, 3);
+		assertTrue(fromPShape(path).equalsExact(fromPShape(PGS_Conversion.copy(path)), 1e-3));
+
+		PShape group = PGS_Conversion.flatten(path, PGS_Construction.createRect(0, 0, 5, 5, 0));
+		group.translate(-30, 7);
+		PShape copy = PGS_Conversion.copy(group);
+		assertTrue(fromPShape(group).equalsExact(fromPShape(copy), 1e-3));
+
+		// changing the copy's transform shouldn't change the original
+		Geometry before = fromPShape(group);
+		copy.translate(9, 9);
+		copy.getChild(0).rotate(1);
+		assertTrue(before.equalsExact(fromPShape(group)));
+	}
+
+	@Test
+	void testCopyKeepsNestedGroups() {
+		PShape inner = PGS_Conversion.flatten(PGS_Construction.createRect(0, 0, 5, 5, 0), PGS_Construction.createRect(9, 0, 5, 5, 0));
+		inner.translate(100, 0);
+		PShape outer = new PShape(PConstants.GROUP);
+		outer.addChild(inner);
+		outer.addChild(PGS_Construction.createRect(50, 0, 5, 5, 0));
+
+		PShape copy = PGS_Conversion.copy(outer);
+		assertEquals(2, copy.getChildCount());
+		assertEquals(PConstants.GROUP, copy.getChild(0).getFamily());
+		assertEquals(2, copy.getChild(0).getChildCount());
+		assertTrue(fromPShape(inner).equalsExact(fromPShape(copy.getChild(0))));
+	}
+
+	@Test
+	void testRoundVertexCoordsOfTransformedShape() {
+		PShape rect = PGS_Construction.createRect(0, 0, 10, 20, 0);
+		rect.translate(100.26f, 50.74f);
+		assertEnvelope(fromPShape(PGS_Conversion.roundVertexCoords(rect)), 100, 51, 110, 71);
+
+		PShape group = PGS_Conversion.flatten(PGS_Construction.createRect(0, 0, 10, 20, 0), PGS_Construction.createRect(10, 0, 10, 20, 0));
+		group.translate(100.26f, 50.74f);
+		assertEnvelope(fromPShape(PGS_Conversion.roundVertexCoords(group)), 100, 51, 120, 71);
+	}
+
+	@Test
+	void testFromPShapeNestedGroupTransform() {
+		PShape inner = PGS_Conversion.flatten(PGS_Construction.createRect(0, 0, 10, 10, 0), PGS_Construction.createRect(10, 0, 10, 10, 0));
+		inner.translate(1000, 500);
+		PShape outer = new PShape(PConstants.GROUP);
+		outer.addChild(inner);
+		outer.addChild(PGS_Construction.createRect(50, 0, 10, 10, 0));
+
+		Geometry g = fromPShape(outer);
+		assertEquals(3, g.getNumGeometries());
+		assertEnvelope(g, 50, 0, 1020, 510);
+
+		outer.translate(-50, 7); // applied on top of the inner transform
+		assertEnvelope(fromPShape(outer), 0, 7, 970, 517);
+	}
+
+	@Test
+	void testFromPShapeDeeplyNestedTransforms() {
+		// every level has its own transform (which don't commute)
+		PShape shape = PGS_Construction.createRect(0, 0, 10, 20, 0);
+		shape.rotate(0.3f);
+		for (int i = 1; i <= 3; i++) {
+			PShape group = new PShape(PConstants.GROUP);
+			group.addChild(shape);
+			group.addChild(PGS_Construction.createRect(30 * i, 0, 5, 5, 0));
+			group.scale(1.5f, 0.5f);
+			group.rotate(0.4f * i);
+			group.translate(10 * i, -20);
+			shape = group;
+		}
+
+		PShape baked = PGS_Conversion.copy(shape);
+		PGS_Conversion.bakeTransform(baked); // no transforms remain
+		assertTrue(fromPShape(baked).equalsExact(fromPShape(shape), 1e-3));
+
+		// innermost rect, by applying each transform to one of its corners by hand
+		PVector corner = new PVector(10, 20);
+		PMatrix2D m = new PMatrix2D();
+		for (int i = 3; i >= 1; i--) {
+			m.scale(1.5f, 0.5f);
+			m.rotate(0.4f * i);
+			m.translate(10 * i, -20);
+		}
+		m.rotate(0.3f);
+		PVector expected = m.mult(corner, null);
+		double distance = Arrays.stream(fromPShape(shape).getCoordinates()).mapToDouble(c -> c.distance(new Coordinate(expected.x, expected.y))).min()
+				.getAsDouble();
+		assertEquals(0, distance, 1e-3);
 	}
 
 }

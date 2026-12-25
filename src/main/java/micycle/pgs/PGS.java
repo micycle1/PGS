@@ -166,8 +166,14 @@ final class PGS {
 		return coords.toCoordinateArray();
 	}
 
+	/**
+	 * Converts a coordinate to a PVector. Coordinates without a z value (NaN in
+	 * JTS) are given z=0, since NaN would break <code>PVector.dist()</code> and
+	 * <code>equals()</code>.
+	 */
 	static final PVector toPVector(Coordinate c) {
-		return new PVector((float) c.x, (float) c.y);
+		final double z = c.getZ();
+		return new PVector((float) c.x, (float) c.y, Double.isNaN(z) ? 0 : (float) z);
 	}
 
 	/**
@@ -259,12 +265,11 @@ final class PGS {
 	}
 
 	/**
-	 * Given a (possibly non‐noded) set of PEdge’s, optionally nodes all
-	 * intersections, and polygonizes. Does NOT convert back into PEdge; it goes
-	 * straight from noded SegmentStrings → JTS LineStrings → Polygonizer → PShape.
+	 * Given a (possibly non‐noded) set of PEdge’s, nodes all intersections, and
+	 * polygonizes. Does NOT convert back into PEdge; it goes straight from noded
+	 * SegmentStrings → JTS LineStrings → Polygonizer → PShape.
 	 *
 	 * @param edges the input edges
-	 * @param node  if true, splits at all interior intersections
 	 * @return a GROUP PShape whose children are each polygon face
 	 */
 	static final PShape polygonizeEdges(Collection<PEdge> edges) {
@@ -611,7 +616,7 @@ final class PGS {
 	 *
 	 * <p>
 	 * The geometry encoded by {@code shape} (via {@code fromPShape}) is traversed
-	 * and {@code function} is applied to each lineal component: {@code LineString}
+	 * and {@code fn} is applied to each lineal component: {@code LineString}
 	 * and polygon rings ({@code LinearRing}, passed to the function as a
 	 * {@code LineString}). The function may return a replacement
 	 * {@code LineString}, or {@code null} to drop that element.
@@ -658,7 +663,7 @@ final class PGS {
 	 * <li>Rings must have at least 4 coordinates (including repeated first/last)
 	 * after closing; otherwise they are dropped.</li>
 	 * <li>{@code LineString} elements return the transformed line, or are dropped
-	 * if {@code function} returns {@code null}.</li>
+	 * if {@code fn} returns {@code null}.</li>
 	 * <li>Unsupported geometry types are ignored (dropped). If the root geometry is
 	 * unsupported, an empty {@code PShape} is returned.</li>
 	 * <li>No full topology validation is performed; run JTS validators if
@@ -672,11 +677,11 @@ final class PGS {
 	 * {@code GROUP} {@code PShape}).</li>
 	 * </ul>
 	 *
-	 * @param shape    input {@code PShape} encoding geometries to transform (must
-	 *                 be convertible via {@code fromPShape})
-	 * @param function operator applied to each {@code LineString}; polygon rings
-	 *                 are passed as {@code LineString}. Returning {@code null}
-	 *                 drops that element.
+	 * @param shape input {@code PShape} encoding geometries to transform (must
+	 *              be convertible via {@code fromPShape})
+	 * @param fn    operator applied to each {@code LineString}; polygon rings are
+	 *              passed as {@code LineString}. Returning {@code null} drops that
+	 *              element.
 	 * @return a non-null {@code PShape} representing the transformed geometry
 	 * @since 2.1
 	 */

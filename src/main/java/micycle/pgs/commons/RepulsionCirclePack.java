@@ -19,9 +19,10 @@ import processing.core.PVector;
  * small circle is overlapped by a large circle, the small circle moves
  * furthest. This process is repeated iteratively until no more movement takes
  * place (acceptable layout) or a maximum number of iterations is reached
- * (layout failure). To avoid edge effects, the bounding rectangle is treated as
- * a toroid. Each circle's centre is constrained to lie within the rectangle but
- * its edges are allowed to extend outside.
+ * (layout failure). Circles that move beyond the bounding rectangle are either
+ * wrapped to its opposite side or clamped to its edge; overlaps between circles
+ * across opposite sides are not detected. Each circle's centre is constrained
+ * to lie within the rectangle but its edges are allowed to extend outside.
  * <p>
  * This Java code is based on an implementation of the algorithm from the
  * <i>packcircles</i> R package, but adds grid-based indexing to speed up the
@@ -62,7 +63,7 @@ public class RepulsionCirclePack {
 
 	/**
 	 * 
-	 * @param circles overlapping circles, circle positions and sizes (x, y, radius)
+	 * @param xyr  overlapping circles, circle positions and sizes (x, y, radius)
 	 * @param xmin
 	 * @param xmax
 	 * @param ymin
