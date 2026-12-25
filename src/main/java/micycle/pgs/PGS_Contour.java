@@ -1173,24 +1173,13 @@ public final class PGS_Contour {
 	 * @since 2.3
 	 */
 	public static PShape kerf(final PShape mesh, final double spacing) {
-		final List<Polygon> faces = new ArrayList<>();
-
-		for (final PShape face : PGS_Conversion.getChildren(mesh)) {
-			final Geometry geometry = PGS_Conversion.fromPShape(face);
-			if (geometry instanceof Polygon polygon) {
-				faces.add(polygon);
-			}
-		}
+		// keep polygonal faces only
+		final List<Polygon> faces = PGS_Processing.forEachShape(mesh, face -> fromPShape(face) instanceof Polygon polygon ? polygon : null);
 
 		final var cuts = MeanderKerf.kerf(faces, spacing);
 
 		final PShape kerfs = PGS_Conversion.toPShape(cuts);
-		final List<PShape> children = PGS_Conversion.getChildren(kerfs);
-		for (int i = 0; i < children.size(); i++) {
-			children.get(i).setName(String.valueOf(cuts.getGeometryN(i).getUserData()));
-		}
-
-		return kerfs;
+		return PGS_Processing.applyWithIndex(kerfs, (i, child) -> child.setName(String.valueOf(cuts.getGeometryN(i).getUserData())));
 	}
 
 	/**

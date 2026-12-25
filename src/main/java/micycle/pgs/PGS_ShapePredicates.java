@@ -754,7 +754,7 @@ public final class PGS_ShapePredicates {
 	 * @since 1.4.0
 	 */
 	public static boolean isConformingMesh(PShape mesh) {
-		Geometry[] geoms = PGS_Conversion.getChildren(mesh).stream().map(f -> fromPShape(f)).toArray(Geometry[]::new);
+		Geometry[] geoms = PGS_Processing.forEachShape(mesh, PGS_Conversion::fromPShape).toArray(Geometry[]::new);
 		return CoverageValidator.isValid(geoms);
 	}
 

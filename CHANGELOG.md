@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `PGS_Optimisation.maximumInscribedAARectangle()` no longer returns an undersized rectangle for shapes with a vertical left edge (including most circles).
 * `PGS_Processing.convexPartition()` no longer returns some non-convex pieces.
 * `PGS_Optimisation.minimumBoundingEllipse()` now always encloses the shape (previously it sometimes returned a circle that missed part of it), and returns a closed polygon rather than an open path.
+* `PGS_ShapeBoolean.simpleSubtract()` no longer subtracts the hole twice when given a single (non-GROUP) hole, which produced an invalid polygon.
+* `PGS_Meshing.nodeNonMesh()` no longer throws an exception on non-GROUP shapes, and no longer ignores shapes within nested groups.
+* `PGS_Meshing.simplifyMesh()`, `stochasticMerge()` and `areaMerge()` now preserve styling when the output is a single face.
+* `PGS_Meshing.fixBreaks()` now returns identical output for identical input (previously the starting vertex of each face could vary between calls).
 
 ## **2.2** *(2026-04-06)*
 

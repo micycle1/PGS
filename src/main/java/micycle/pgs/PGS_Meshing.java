@@ -477,7 +477,7 @@ public class PGS_Meshing {
 	public static PShape nodeNonMesh(PShape shape) {
 		final List<SegmentString> segmentStrings = new ArrayList<>(shape.getChildCount() * 3);
 
-		for (PShape face : shape.getChildren()) {
+		PGS_Processing.apply(shape, face -> {
 			for (int i = 0; i < face.getVertexCount(); i++) {
 				final PVector a = face.getVertex(i);
 				final PVector b = face.getVertex((i + 1) % face.getVertexCount());
@@ -485,7 +485,7 @@ public class PGS_Meshing {
 					segmentStrings.add(PGS.createSegmentString(a, b));
 				}
 			}
-		}
+		});
 		return PGS.polygonizeSegments(segmentStrings, true);
 //		return PGS.polygonizeSegments(SegmentStringUtil.extractSegmentStrings(fromPShape(shape)), true);
 	}
@@ -650,7 +650,7 @@ public class PGS_Meshing {
 	 * @since 1.4.0
 	 */
 	public static PShape simplifyMesh(PShape mesh, double tolerance, boolean preservePerimeter) {
-		Geometry[] geometries = PGS_Conversion.getChildren(mesh).stream().map(s -> PGS_Conversion.fromPShape(s)).toArray(Geometry[]::new);
+		Geometry[] geometries = PGS_Processing.forEachShape(mesh, PGS_Conversion::fromPShape).toArray(Geometry[]::new);
 		CoverageSimplifier simplifier = new CoverageSimplifier(geometries);
 		Geometry[] output;
 		if (preservePerimeter) {
@@ -923,7 +923,7 @@ public class PGS_Meshing {
 	 * @see #fixBrokenFaces(PShape, double)
 	 */
 	public static PShape fixBreaks(PShape coverage, double maxGapWidth) {
-		var geoms = PGS_Conversion.getChildren(coverage).stream().map(f -> fromPShape(f)).filter(q -> q != null).toList();
+		var geoms = PGS_Processing.forEachShape(coverage, PGS_Conversion::fromPShape);
 
 		var clean = fixBreaks(geoms, maxGapWidth);
 
@@ -941,7 +941,8 @@ public class PGS_Meshing {
 		cleaner.setGapMaximumWidth(maxGapWidth);
 		cleaner.clean();
 
-		return Arrays.asList(cleaner.getResult());
+		// ring start vertices vary between calls, so normalise for repeatable output
+		return Arrays.stream(cleaner.getResult()).map(Geometry::norm).toList();
 	}
 
 	/**
@@ -955,7 +956,7 @@ public class PGS_Meshing {
 	 * @see #fixBreaks(PShape, double)
 	 */
 	public static PShape findBreaks(PShape faultyMesh) {
-		Geometry[] geoms = PGS_Conversion.getChildren(faultyMesh).stream().map(f -> fromPShape(f)).filter(q -> q != null).toArray(Geometry[]::new);
+		Geometry[] geoms = PGS_Processing.forEachShape(faultyMesh, PGS_Conversion::fromPShape).toArray(Geometry[]::new);
 		var invalids = CoverageValidator.validate(geoms);
 		return PGS_Conversion.toPShape(Arrays.stream(invalids).filter(q -> q != null).toList());
 	}
@@ -1083,10 +1084,7 @@ public class PGS_Meshing {
 	 */
 	private static PShape applyOriginalStyling(final PShape newMesh, final PShape oldMesh) {
 		final PShapeData data = new PShapeData(oldMesh.getChildCount() > 0 ? oldMesh.getChild(0) : oldMesh); // note use first child
-		for (int i = 0; i < newMesh.getChildCount(); i++) {
-			data.applyTo(newMesh.getChild(i));
-		}
-		return newMesh;
+		return PGS_Processing.apply(newMesh, data::applyTo); // NOTE newMesh isn't a GROUP if it has a single face
 	}
 
 	private static PShape triToPShape(SimpleTriangle t) {

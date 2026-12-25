@@ -1223,15 +1223,13 @@ public final class PGS_Optimisation {
 	public static PShape radialSortFaces(final PShape mesh, final PVector centre, final double offset) {
 		record FaceInfo(PShape face, double angle, double dist2) {
 		}
-		List<PShape> faces = PGS_Conversion.getChildren(mesh);
-		List<FaceInfo> infoList = new ArrayList<>(faces.size());
 
 		double TWO_PI = Math.PI * 2;
 		// force offset into [0,1)
 		double off = ((offset % 1) + 1) % 1;
 		double rot = off * TWO_PI; // convert to radians
 
-		for (PShape f : faces) {
+		List<FaceInfo> infoList = PGS_Processing.forEachShape(mesh, f -> {
 			// centroid of this face
 			PVector c = PGS_ShapePredicates.centroid(f);
 			double dx = c.x - centre.x;
@@ -1251,8 +1249,8 @@ public final class PGS_Optimisation {
 			}
 
 			double d2 = dx * dx + dy * dy;
-			infoList.add(new FaceInfo(f, a, d2));
-		}
+			return new FaceInfo(f, a, d2);
+		});
 
 		// Sort by our shifted angle, then (optionally) by distance²
 		infoList.sort(Comparator.comparingDouble((FaceInfo fi) -> fi.angle).thenComparingDouble(fi -> fi.dist2));

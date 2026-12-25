@@ -1913,12 +1913,11 @@ public final class PGS_Conversion {
 	 * @see #setAllStrokeColor(PShape, int, float)
 	 */
 	public static PShape setAllFillColor(PShape shape, int color) {
-		getChildren(shape).forEach(child -> {
+		return PGS_Processing.apply(shape, child -> {
 			child.setStroke(false);
 			child.setFill(true);
 			child.setFill(color);
 		});
-		return shape;
 	}
 
 	/**
@@ -1930,12 +1929,11 @@ public final class PGS_Conversion {
 	 * @see #setAllFillColor(PShape, int)
 	 */
 	public static PShape setAllStrokeColor(PShape shape, int color, double strokeWeight) {
-		getChildren(shape).forEach(child -> {
+		return PGS_Processing.apply(shape, child -> {
 			child.setStroke(true);
 			child.setStroke(color);
 			child.setStrokeWeight((float) strokeWeight);
 		});
-		return shape;
 	}
 
 	/**
@@ -1950,13 +1948,12 @@ public final class PGS_Conversion {
 	 * @since 2.1
 	 */
 	public static PShape setAllStrokeColor(PShape shape, int color, double strokeWeight, int strokeCap) {
-		getChildren(shape).forEach(child -> {
+		return PGS_Processing.apply(shape, child -> {
 			child.setStroke(true);
 			child.setStroke(color);
 			child.setStrokeWeight((float) strokeWeight);
 			child.setStrokeCap(strokeCap);
 		});
-		return shape;
 	}
 
 	/**
@@ -1970,11 +1967,10 @@ public final class PGS_Conversion {
 	 * @since 1.2.0
 	 */
 	public static PShape setAllStrokeToFillColor(PShape shape) {
-		getChildren(shape).forEach(child -> {
+		return PGS_Processing.apply(shape, child -> {
 			child.setStroke(true);
 			child.setStroke(PGS.getPShapeFillColor(child));
 		});
-		return shape;
 	}
 
 	/**
@@ -1989,12 +1985,11 @@ public final class PGS_Conversion {
 	 * @since 1.3.0
 	 */
 	public static PShape setAllStrokeToFillColor(PShape shape, double strokeWeight) {
-		getChildren(shape).forEach(child -> {
+		return PGS_Processing.apply(shape, child -> {
 			child.setStroke(true);
 			child.setStrokeWeight((float) strokeWeight);
 			child.setStroke(PGS.getPShapeFillColor(child));
 		});
-		return shape;
 	}
 
 	/**
@@ -2039,8 +2034,7 @@ public final class PGS_Conversion {
 	 * @return the input object (having now been mutated)
 	 */
 	public static PShape disableAllFill(PShape shape) {
-		getChildren(shape).forEach(child -> child.setFill(false));
-		return shape;
+		return PGS_Processing.apply(shape, child -> child.setFill(false));
 	}
 
 	/**
@@ -2051,8 +2045,7 @@ public final class PGS_Conversion {
 	 * @return the input object (having now been mutated)
 	 */
 	public static PShape disableAllStroke(PShape shape) {
-		getChildren(shape).forEach(child -> child.setStroke(false));
-		return shape;
+		return PGS_Processing.apply(shape, child -> child.setStroke(false));
 	}
 
 	/**

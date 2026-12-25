@@ -494,12 +494,7 @@ public final class PGS_ShapeBoolean {
 	 * @see #subtract(PShape, PShape)
 	 */
 	public static PShape simpleSubtract(PShape shell, PShape holes) {
-		List<PShape> children = PGS_Conversion.getChildren(holes);
-		List<List<PVector>> holez;
-		if (holes.getChildCount() == 0) {
-			children.add(holes);
-		}
-		holez = children.stream().map(PGS_Conversion::toPVector).collect(Collectors.toList());
+		final List<List<PVector>> holez = PGS_Processing.forEachShape(holes, PGS_Conversion::toPVector);
 
 		return PGS_Conversion.fromContours(PGS_Conversion.toPVector(shell), holez);
 	}
