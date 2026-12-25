@@ -5,6 +5,7 @@ import processing.javafx.*;
 import java.util.*;
 import org.locationtech.jts.algorithm.locate.IndexedPointInAreaLocator;
 import org.locationtech.jts.geom.*;
+import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.operation.distance.IndexedFacetDistance;
 import micycle.pgs.*;
 

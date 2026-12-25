@@ -2,6 +2,7 @@
 // Click to regenerate.
 import micycle.pgs.*;
 import org.locationtech.jts.geom.*;
+import org.locationtech.jts.geom.Point;
 
 long seed = 16;
 
