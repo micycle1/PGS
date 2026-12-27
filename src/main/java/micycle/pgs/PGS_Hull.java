@@ -11,6 +11,7 @@ import org.locationtech.jts.algorithm.hull.ConcaveHullOfPolygons;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.Geometry;
 
+import micycle.pgs.commons.BoundaryAlphaShape;
 import micycle.pgs.commons.FastConvexHull;
 import processing.core.PShape;
 import processing.core.PVector;
@@ -223,6 +224,30 @@ public class PGS_Hull {
 		org.geodelivery.jap.concavehull.ConcaveHull hull = new org.geodelivery.jap.concavehull.ConcaveHull(threshold);
 
 		return toPShape(hull.transform(prepareConcaveGeometry(points)));
+	}
+
+	/**
+	 * Reconstructs the shape that a point set represents, using the <i>Boundary
+	 * α-shape</i> method. Unlike the concave hull methods, this has no parameter to
+	 * tune, and the output may have holes and multiple disconnected parts.
+	 * <p>
+	 * The points may either lie along the outline of a shape (including the outlines
+	 * of any holes), or fill its interior. Which of these applies is determined
+	 * automatically from the points. For points that fill a single shape without
+	 * holes, {@link #concaveHullBFS(List, double) concaveHullBFS()} may give a
+	 * slightly tighter fit.
+	 * 
+	 * @param points the point set
+	 * @return a polygon, or a GROUP PShape of polygons if there are multiple parts.
+	 *         Empty if there are fewer than three points, or if they're all
+	 *         collinear
+	 * @since 2.3
+	 * @see #concaveHullBFS(List, double)
+	 */
+	public static PShape reconstructShape(Collection<PVector> points) {
+		final List<Coordinate> coords = new ArrayList<>(points.size());
+		points.forEach(p -> coords.add(new Coordinate(p.x, p.y)));
+		return toPShape(new BoundaryAlphaShape(coords).getShape());
 	}
 
 	/**

@@ -3,7 +3,9 @@ package micycle.pgs;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -113,6 +115,42 @@ class PGS_HullTests {
 		double hullArea = PGS_ShapePredicates.area(hull); // 87.5
 		assertTrue(hullArea > lArea, "Hull area should exceed concave shape area");
 		assertEquals(87.5, hullArea, EPSILON);
+	}
+
+	@Test
+	void testReconstructShapeHole() {
+		final List<PVector> points = circle(0, 0, 100);
+		points.addAll(circle(0, 0, 40));
+		final PShape out = PGS_Hull.reconstructShape(points);
+		assertEquals(1, PGS_ShapePredicates.holes(out));
+		assertEquals(Math.PI * (100 * 100 - 40 * 40), PGS_ShapePredicates.area(out), 100);
+	}
+
+	@Test
+	void testReconstructShapeParts() {
+		final List<PVector> points = circle(0, 0, 100);
+		points.addAll(circle(250, 0, 100));
+		final PShape out = PGS_Hull.reconstructShape(points);
+		assertEquals(2, out.getChildCount());
+		assertEquals(2 * Math.PI * 100 * 100, PGS_ShapePredicates.area(out), 200);
+	}
+
+	@Test
+	void testReconstructShapeDegenerate() {
+		assertEquals(0, PGS_Hull.reconstructShape(Collections.emptyList()).getVertexCount());
+		final List<PVector> collinear = Arrays.asList(new PVector(0, 0), new PVector(5, 0), new PVector(10, 0));
+		assertEquals(0, PGS_Hull.reconstructShape(collinear).getVertexCount());
+	}
+
+	/** Points along a circle, roughly 5 units apart. */
+	private static List<PVector> circle(double x, double y, double r) {
+		final List<PVector> points = new ArrayList<>();
+		final int n = (int) (2 * Math.PI * r / 5);
+		for (int i = 0; i < n; i++) {
+			final double a = 2 * Math.PI * i / n;
+			points.add(new PVector((float) (x + r * Math.cos(a)), (float) (y + r * Math.sin(a))));
+		}
+		return points;
 	}
 
 	@Test
