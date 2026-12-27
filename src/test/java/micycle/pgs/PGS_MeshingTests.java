@@ -56,6 +56,16 @@ class PGS_MeshingTests {
 		assertEquals(fill, PGS_Conversion.getFillColor(PGS_Conversion.getChildren(simplified).get(0)));
 	}
 
+	@Test
+	void testMatchingQuadrangulationLeftoverTriangleConformity() {
+		// 3 triangles, so one is always left unmatched
+		List<PVector> points = List.of(new PVector(100.1f, 0.3f), new PVector(195.3f, 69.4f), new PVector(158.9f, 181.2f), new PVector(41.3f, 180.7f),
+				new PVector(5.1f, 69.2f));
+		PShape quads = PGS_Meshing.matchingQuadrangulation(PGS_Triangulation.delaunayTriangulationMesh(points));
+		assertEquals(2, quads.getChildCount());
+		assertTrue(PGS_ShapePredicates.isConformingMesh(quads));
+	}
+
 	private static PShape createSquare(float x, float y, float size) {
 		return PGS_Conversion.fromPVector(new PVector(x, y), new PVector(x + size, y), new PVector(x + size, y + size), new PVector(x, y + size),
 				new PVector(x, y));

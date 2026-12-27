@@ -436,7 +436,8 @@ public class PGS_Meshing {
 
 			seen.remove(t1);
 			seen.remove(t2);
-			var quad = PGS_ShapeBoolean.union(f1, f2);
+			// unionMesh() doesn't round coordinates, so quads conform with leftover triangles
+			var quad = PGS_ShapeBoolean.unionMesh(Arrays.asList(f1, f2));
 			return quad;
 		}).collect(Collectors.toList()); // modifiable list
 

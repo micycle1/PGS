@@ -174,7 +174,7 @@ public final class PGS_Voronoi {
 				faces = faces.parallelStream().map(f -> {
 					final var relation = index.evaluate(f);
 					if (relation.isContains()) {
-						return f;
+						return PGS.makePrecise(f); // conform with overlaid faces
 					} else if (relation.isDisjoint()) {
 						return g.getFactory().createEmpty(2);
 					}

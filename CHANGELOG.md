@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `PGS_Meshing.nodeNonMesh()` no longer throws an exception on non-GROUP shapes, and no longer ignores shapes within nested groups.
 * `PGS_Meshing.simplifyMesh()`, `stochasticMerge()` and `areaMerge()` now preserve styling when the output is a single face.
 * `PGS_Meshing.fixBreaks()` now returns identical output for identical input (previously the starting vertex of each face could vary between calls).
+* Various mesh operations now return conforming meshes (previously, vertices shared by neighbouring faces could differ slightly).
 
 ## **2.2** *(2026-04-06)*
 

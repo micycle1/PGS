@@ -8,9 +8,11 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
+
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.Polygon;
+import org.locationtech.jts.geom.PrecisionModel;
 import org.locationtech.jts.geom.prep.PreparedGeometry;
 import org.locationtech.jts.geom.prep.PreparedGeometryFactory;
 import org.locationtech.jts.geom.util.GeometryFixer;
@@ -116,33 +118,46 @@ public final class PGS_ShapeBoolean {
 	 *             polygonal area.
 	 * @param area A polygonal shape with which the mesh will be intersected.
 	 * @return A GROUP shape where each child shape represents the intersection of
-	 *         one mesh face with the area.
+	 *         one mesh face with the area. Faces that don't overlap the area are
+	 *         omitted; if only one face remains, it is returned directly (rather
+	 *         than in a GROUP).
 	 * @since 1.3.0
 	 */
 	public static PShape intersectMesh(final PShape mesh, final PShape area) {
 		final Geometry areaGeometry = fromPShape(area);
 		final Envelope areaEnvelope = areaGeometry.getEnvelopeInternal();
 		final PreparedGeometry preparedArea = PreparedGeometryFactory.prepare(areaGeometry);
+		final PrecisionModel pm = areaGeometry.getPrecisionModel();
 
 		List<Geometry> intersections = PGS_Conversion.getChildren(mesh).parallelStream().map(child -> {
 			Geometry face = PGS_Conversion.fromPShape(child);
-			// Quick check: if the envelopes don’t even intersect, skip this face.
+
+			// Skip faces whose envelopes don't intersect the area.
 			if (!areaEnvelope.intersects(face.getEnvelopeInternal())) {
 				return null;
 			}
-			// Fast test: if the area completely contains the face then no need for overlay.
+
+			/*
+			 * Avoid overlay for fully contained faces, but apply the same precision model
+			 * as OverlayNG to preserve shared vertex coordinates (i.e. conformity).
+			 */
 			if (preparedArea.containsProperly(face)) {
-				return face;
+				return PGS.makePrecise(face);
 			}
-			// Otherwise, if the face intersects the area, compute the actual intersection.
+
 			if (preparedArea.intersects(face)) {
-				Geometry intersection = OverlayNG.overlay(face, areaGeometry, OverlayNG.INTERSECTION);
-				if (!intersection.isEmpty()) {
-					// Propagate any user data
+				Geometry intersection = OverlayNG.overlay(face, areaGeometry, OverlayNG.INTERSECTION, pm);
+
+				// Keep areas only (edges that merely touch the area produce lines/points).
+				List<Polygon> polygons = PGS.extractPolygons(intersection);
+				polygons.removeIf(Polygon::isEmpty);
+				if (!polygons.isEmpty()) {
+					intersection = intersection.getFactory().buildGeometry(polygons);
 					intersection.setUserData(face.getUserData());
 					return intersection;
 				}
 			}
+
 			return null;
 		}).filter(Objects::nonNull).collect(Collectors.toList());
 
@@ -518,7 +533,9 @@ public final class PGS_ShapeBoolean {
 	 * @param mesh A GROUP PShape that represents a mesh-like shape.
 	 * @param area A polygonal PShape to subtract from the mesh.
 	 * @return A GROUP PShape, where each child shape is the result of the area
-	 *         being subtracted from a single mesh face.
+	 *         being subtracted from a single mesh face. Faces that are removed
+	 *         entirely are omitted; if only one face remains, it is returned
+	 *         directly (rather than in a GROUP).
 	 * @since 1.3.0
 	 */
 	public static PShape subtractMesh(PShape mesh, PShape area) {
@@ -531,14 +548,14 @@ public final class PGS_ShapeBoolean {
 				return null; // inside -- remove
 			} else {
 				if (cache.disjoint(f)) {
-					return f; // outside -- keep
+					return PGS.makePrecise(f); // outside -- keep (rounded, to conform with overlaid faces)
 				}
 				// preserve the fill etc of the PShape during subtraction
 				Geometry boundarySubtract = OverlayNG.overlay(f, g, OverlayNG.DIFFERENCE, PGS.PM);
 				boundarySubtract.setUserData(f.getUserData());
 				return boundarySubtract;
 			}
-		}).toList();
+		}).filter(f -> f != null && !f.isEmpty()).toList(); // drop faces that were removed entirely
 
 		return PGS_Conversion.toPShape(faces);
 	}

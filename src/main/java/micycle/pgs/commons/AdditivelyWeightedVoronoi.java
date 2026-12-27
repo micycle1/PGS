@@ -10,6 +10,7 @@ import java.util.function.IntConsumer;
 import java.util.stream.IntStream;
 
 import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.CoordinateFilter;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryCollection;
@@ -1601,6 +1602,12 @@ public class AdditivelyWeightedVoronoi {
 			}
 
 			if (!trim || clip.contains(polygon.getEnvelopeInternal())) {
+				if (trim) {
+					// clipped cells are rounded by overlay, so round whole cells to conform
+					polygon.apply((CoordinateFilter) gf.getPrecisionModel()::makePrecise);
+					polygon.geometryChanged();
+				}
+
 				polygon.setUserData(i);
 
 				return List.of(polygon);

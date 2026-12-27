@@ -20,6 +20,7 @@ import org.apache.commons.lang3.ArrayUtils;
 import org.jgrapht.graph.SimpleWeightedGraph;
 import org.locationtech.jts.algorithm.Orientation;
 import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.CoordinateFilter;
 import org.locationtech.jts.geom.CoordinateList;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryCollection;
@@ -72,6 +73,23 @@ final class PGS {
 	public static final GeometryFactory GEOM_FACTORY = new GeometryFactory(PM);
 
 	private PGS() {
+	}
+
+	/**
+	 * Rounds the coordinates of a geometry in-place to the project's precision
+	 * model ({@link #PM}).
+	 * <p>
+	 * Geometry factories don't round the coordinates they're given, whereas
+	 * fixed-precision overlay operations do. Use this on untouched geometries that
+	 * are returned alongside overlay results, so that shared vertices still match.
+	 *
+	 * @param geometry the geometry to modify
+	 * @return the same (modified) geometry
+	 */
+	static Geometry makePrecise(Geometry geometry) {
+		geometry.apply((CoordinateFilter) PM::makePrecise);
+		geometry.geometryChanged();
+		return geometry;
 	}
 
 	/**
