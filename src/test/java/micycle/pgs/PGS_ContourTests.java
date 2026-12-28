@@ -2,10 +2,20 @@ package micycle.pgs;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.Test;
+import java.util.List;
+import java.util.Set;
 
+import org.jgrapht.GraphTests;
+import org.jgrapht.alg.connectivity.ConnectivityInspector;
+import org.jgrapht.graph.SimpleGraph;
+import org.junit.jupiter.api.Test;
+import org.locationtech.jts.geom.Geometry;
+
+import micycle.pgs.commons.PEdge;
+import processing.core.PConstants;
 import processing.core.PShape;
 import processing.core.PVector;
 
@@ -44,5 +54,75 @@ class PGS_ContourTests {
 		PShape mesh = PGS_Conversion.flatten(PGS_Construction.createRect(0, 0, 100, 100, 0), PGS_Construction.createRect(100, 0, 100, 100, 0));
 		PShape paths = PGS_Contour.distanceTree(mesh, new PVector(0, 0), false);
 		assertTrue(paths.getChildCount() == 5); // 6 vertices, minus the source
+	}
+
+	@Test
+	void testVenation() {
+		// has a hole and is concave
+		PShape shape = PGS_ShapeBoolean.subtract(PGS_Construction.createHeart(300, 300, 500), PGS_Construction.createCircle(300, 300, 80));
+		List<PVector> roots = List.of(new PVector(300, 600), new PVector(-100, 200)); // both outside
+		double spacing = 25;
+		PShape veins = PGS_Contour.venation(shape, roots, spacing, 1);
+		Geometry g = PGS_Conversion.fromPShape(veins);
+
+		assertTrue(PGS_Conversion.fromPShape(shape).buffer(0.1).covers(g), "veins leave the shape");
+		Geometry region = PGS_Conversion.fromPShape(shape);
+		for (PVector p : PGS_PointSet.random(50, 50, 550, 550, 2000, 1)) {
+			if (!region.intersects(PGS.pointFromPVector(p))) {
+				continue;
+			}
+			assertTrue(g.isWithinDistance(PGS.pointFromPVector(p), spacing * 2), "unfilled area around " + p);
+		}
+
+		// one tree per root
+		SimpleGraph<PVector, PEdge> graph = PGS_Conversion.toGraph(veins);
+		assertEquals(2, new ConnectivityInspector<>(graph).connectedSets().size());
+		assertTrue(GraphTests.isForest(graph));
+
+		PShape again = PGS_Contour.venation(shape, roots, spacing, 1);
+		assertTrue(g.equalsExact(PGS_Conversion.fromPShape(again)));
+	}
+
+	@Test
+	void testVenationBalancedAttractors() {
+		// opposing pulls cancel out exactly
+		PShape shape = PGS_Construction.createRect(0, 0, 200, 200, 0);
+		List<PVector> attractors = List.of(new PVector(20, 100), new PVector(180, 100));
+		PShape veins = PGS_Contour.venation(shape, attractors, List.of(new PVector(100, 100)), 5, 10);
+		assertEquals(2, veins.getChildCount());
+		assertEquals(140, PGS_ShapePredicates.length(veins), 5.01);
+	}
+
+	@Test
+	void testVenationInvalidParameters() {
+		PShape shape = PGS_Construction.createRect(0, 0, 200, 200, 0);
+		List<PVector> roots = List.of(new PVector(0, 0));
+		assertThrows(IllegalArgumentException.class, () -> PGS_Contour.venation(shape, roots, 0, 1));
+		assertThrows(IllegalArgumentException.class, () -> PGS_Contour.venation(shape, roots, roots, 10, 5));
+		assertEquals(0, PGS_Contour.venation(shape, List.of(), 20, 1).getChildCount());
+	}
+
+	@Test
+	void testVenationFromVertices() {
+		PShape shape = PGS_ShapeBoolean.subtract(PGS_Construction.createRect(0, 0, 400, 400, 0), PGS_Construction.createRect(150, 150, 100, 100, 0));
+		// spacing 2 makes for a tolerance smaller than the precision model's grid
+		assertTrue(PGS_Contour.venation(shape, 2, 1).getChildCount() > 0);
+		PShape veins = PGS_Contour.venation(shape, 20, 1);
+		Geometry g = PGS_Conversion.fromPShape(veins);
+		assertTrue(PGS_Conversion.fromPShape(shape).buffer(0.1).covers(g), "veins leave the shape");
+
+		// each tree grows from exactly one vertex, including those of the hole
+		SimpleGraph<PVector, PEdge> graph = PGS_Conversion.toGraph(veins);
+		assertTrue(GraphTests.isForest(graph));
+		List<PVector> vertices = PGS_Conversion.toPVector(shape).stream().distinct().toList();
+		assertEquals(8, vertices.size());
+		List<Set<PVector>> trees = new ConnectivityInspector<>(graph).connectedSets();
+		assertEquals(8, trees.size());
+		for (Set<PVector> tree : trees) {
+			assertEquals(1, vertices.stream().filter(tree::contains).count());
+		}
+
+		assertThrows(IllegalArgumentException.class, () -> PGS_Contour.venation(shape, 0, 1));
+		assertEquals(0, PGS_Contour.venation(new PShape(PConstants.GROUP), 20, 1).getChildCount());
 	}
 }

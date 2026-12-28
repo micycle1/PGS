@@ -5,6 +5,7 @@ import static micycle.pgs.PGS_Conversion.fromPShape;
 import static micycle.pgs.PGS_Conversion.toPShape;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -23,6 +24,7 @@ import org.locationtech.jts.algorithm.Angle;
 import org.locationtech.jts.dissolve.LineDissolver;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.CoordinateArrays;
+import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.LineString;
@@ -30,10 +32,13 @@ import org.locationtech.jts.geom.LinearRing;
 import org.locationtech.jts.geom.Location;
 import org.locationtech.jts.geom.MultiLineString;
 import org.locationtech.jts.geom.Polygon;
+import org.locationtech.jts.geom.prep.PreparedGeometry;
+import org.locationtech.jts.geom.prep.PreparedGeometryFactory;
 import org.locationtech.jts.geom.util.GeometryExtracter;
 import org.locationtech.jts.operation.buffer.BufferOp;
 import org.locationtech.jts.operation.buffer.BufferParameters;
 import org.locationtech.jts.operation.buffer.OffsetCurve;
+import org.locationtech.jts.operation.distance.DistanceOp;
 import org.locationtech.jts.operation.distance.IndexedFacetDistance;
 import org.locationtech.jts.operation.overlayng.OverlayNG;
 import org.locationtech.jts.simplify.DouglasPeuckerSimplifier;
@@ -62,6 +67,7 @@ import micycle.pgs.commons.FlowContours;
 import micycle.pgs.commons.MarchingSquares;
 import micycle.pgs.commons.MeanderKerf;
 import micycle.pgs.commons.PEdge;
+import micycle.pgs.commons.Venation;
 import net.jafama.FastMath;
 import processing.core.PConstants;
 import processing.core.PShape;
@@ -928,6 +934,104 @@ public final class PGS_Contour {
 		}
 
 		return out;
+	}
+
+	/**
+	 * Creates a network of branching veins that fills a shape, like the veins of a
+	 * leaf, using the vertices of the shape as the roots.
+	 * <p>
+	 * Veins grow inwards from the shape's vertices (including those of any holes),
+	 * thickening towards them. They grow around holes and concavities, never
+	 * crossing the shape's boundary.
+	 *
+	 * @param shape   polygonal shape to fill
+	 * @param spacing approximate spacing between veins
+	 * @param seed    random seed
+	 * @return a GROUP PShape having one path per vein, where veins are split at each
+	 *         junction. The stroke weight of each vein depends on the number of tips
+	 *         it leads to, starting from 1 at the tips.
+	 * @throws IllegalArgumentException if spacing is not positive
+	 * @since 2.3
+	 * @see #venation(PShape, Collection, double, long)
+	 */
+	public static PShape venation(PShape shape, double spacing, long seed) {
+		final List<PVector> roots = PGS.extractPolygons(fromPShape(shape)).stream().flatMap(p -> Arrays.stream(p.getCoordinates())).distinct()
+				.map(PGS::toPVector).toList();
+		return venation(shape, roots, spacing, seed);
+	}
+
+	/**
+	 * Creates a network of branching veins that fills a shape, like the veins of a
+	 * leaf.
+	 * <p>
+	 * Veins grow outwards from the roots, thickening towards them. They grow around
+	 * holes and concavities, never crossing the shape's boundary.
+	 *
+	 * @param shape   polygonal shape to fill
+	 * @param roots   points from which veins grow. Those outside the shape are moved
+	 *                to the closest point on its boundary. Parts of the shape that
+	 *                are disconnected from every root are left empty.
+	 * @param spacing approximate spacing between veins
+	 * @param seed    random seed
+	 * @return a GROUP PShape having one path per vein, where veins are split at each
+	 *         junction. The stroke weight of each vein depends on the number of tips
+	 *         it leads to, starting from 1 at the tips.
+	 * @throws IllegalArgumentException if spacing is not positive
+	 * @since 2.3
+	 * @see #venation(PShape, double, long)
+	 */
+	public static PShape venation(PShape shape, Collection<PVector> roots, double spacing, long seed) {
+		if (!(spacing > 0)) {
+			throw new IllegalArgumentException("spacing must be greater than 0.");
+		}
+		final Envelope e = fromPShape(shape).getEnvelopeInternal();
+		final List<PVector> attractors = PGS_PointSet.poisson(e.getMinX(), e.getMinY(), e.getMaxX(), e.getMaxY(), spacing, seed);
+		return venation(shape, attractors, roots, spacing / 4, spacing / 2);
+	}
+
+	/**
+	 * Creates a network of branching veins that grow through a shape towards the
+	 * given points (<i>attractors</i>).
+	 * <p>
+	 * Veins grow outwards from the roots, thickening towards them. They grow around
+	 * holes and concavities, never crossing the shape's boundary. The density of
+	 * the veins follows that of the attractors.
+	 *
+	 * @param shape        polygonal shape to grow within
+	 * @param attractors   points that veins grow towards. Those outside the shape
+	 *                     are ignored.
+	 * @param roots        points from which veins grow. Those outside the shape are
+	 *                     moved to the closest point on its boundary.
+	 * @param stepSize     distance that veins grow by at each step. Smaller values
+	 *                     give smoother veins, but take longer.
+	 * @param killDistance how close a vein must come to an attractor for the
+	 *                     attractor to stop having an effect. Larger values give
+	 *                     sparser veins. Must be at least <code>stepSize</code>.
+	 * @return a GROUP PShape having one path per vein, where veins are split at each
+	 *         junction. The stroke weight of each vein depends on the number of tips
+	 *         it leads to, starting from 1 at the tips.
+	 * @throws IllegalArgumentException if stepSize is not positive, or is larger
+	 *                                  than killDistance
+	 * @since 2.3
+	 * @see #venation(PShape, Collection, double, long)
+	 */
+	static PShape venation(PShape shape, Collection<PVector> attractors, Collection<PVector> roots, double stepSize, double killDistance) {
+		final Geometry g = PGS.GEOM_FACTORY.buildGeometry(PGS.extractPolygons(fromPShape(shape))); // ignore any lines or points
+		if (g.isEmpty()) {
+			return new PShape(PConstants.GROUP);
+		}
+		final PreparedGeometry prepared = PreparedGeometryFactory.prepare(g);
+		final List<Coordinate> attractorCoords = attractors.stream().map(PGS::coordFromPVector).filter(c -> prepared.covers(g.getFactory().createPoint(c)))
+				.toList();
+		final List<Coordinate> rootCoords = roots.stream().map(PGS::coordFromPVector).map(c -> DistanceOp.nearestPoints(g, g.getFactory().createPoint(c))[0])
+				.toList();
+
+		final List<Venation.Vein> veins = new Venation(g, stepSize, killDistance).grow(attractorCoords, rootCoords);
+		return PGS_Conversion.fromChildren(veins.stream().map(vein -> {
+			final PShape path = toPShape(vein.line());
+			path.setStrokeWeight((float) Math.cbrt(vein.tips())); // Murray's law
+			return path;
+		}).toList());
 	}
 
 	/**

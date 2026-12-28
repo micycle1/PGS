@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `flowContours()` to `PGS_Contour`. Fills a shape with bendy, nested contour lines that follow its structural flow (medial axis), with control over line spacing, curviness, line orientation and flow direction.
 * `spectralNoise()` to `PGS_PointSet`. Generates a tileable pattern of exactly `n` points having blue, pink or red noise characteristics.
 * `reconstructShape()` to `PGS_Hull`. Reconstructs a shape from points that either trace its outline or fill its interior. Has no parameters to tune; the output may have holes and multiple parts.
+* `venation()` to `PGS_Contour`. Fills a shape with branching, leaf-like veins that grow from given roots, or from the vertices of the shape.
 
 ### Changes
 * Reimplemented `PGS_CirclePacking.frontChainPack()` to pack circles directly within the shape boundary, rather than packing the bounding envelope and filtering.
