@@ -243,6 +243,19 @@ class PGS_ProcessingTests {
 	}
 
 	@Test
+	void polygonizeAcrossShapes() {
+		// four crossing lines, none of which encloses anything on its own
+		var top = PGS_Conversion.fromPVector(new PVector(-1, 0), new PVector(11, 0));
+		var bottom = PGS_Conversion.fromPVector(new PVector(-1, 10), new PVector(11, 10));
+		var left = PGS_Conversion.fromPVector(new PVector(0, -1), new PVector(0, 11));
+		var right = PGS_Conversion.fromPVector(new PVector(10, -1), new PVector(10, 11));
+
+		var face = PGS_Processing.polygonize(top, bottom, left, right);
+
+		assertEquals(100, PGS_ShapePredicates.area(face), 1e-6);
+	}
+
+	@Test
 	void pointsHaveZeroZ() {
 		var square = PGS_Construction.createRect(0, 0, 100, 100, 0);
 		List<List<PVector>> pointLists = List.of(PGS_Processing.pointsOnExterior(square, 4, 0), PGS_Processing.pointsOnExterior(square, 25.0, 0),

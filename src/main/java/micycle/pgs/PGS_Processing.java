@@ -1019,9 +1019,31 @@ public final class PGS_Processing {
 	 * @since 2.2
 	 */
 	public static PShape polygonize(PShape shape) {
-		var g = fromPShape(shape);
-		@SuppressWarnings("unchecked")
-		List<NodedSegmentString> segs = SegmentStringUtil.extractNodedSegmentStrings(g);
+		return polygonize(new PShape[] { shape });
+	}
+
+	/**
+	 * Finds polygonal faces from the combined linework of several shapes.
+	 * <p>
+	 * The linework of all shapes is noded together before polygonizing, so faces
+	 * may be formed by edges belonging to different shapes (for example, four
+	 * separate lines that cross to enclose an area). As with
+	 * {@link #polygonize(PShape)}, only closed polygonal faces are returned;
+	 * dangles and isolated lines are dropped.
+	 *
+	 * @param shapes PShapes whose linework (edges) will be used to find polygonal
+	 *               faces; can include existing polygons or line primitives
+	 * @return a GROUP PShape containing the polygonal faces discovered from the
+	 *         combined linework (or the lone face itself, if only one is found)
+	 * @since 2.3
+	 */
+	public static PShape polygonize(PShape... shapes) {
+		final List<NodedSegmentString> segs = new ArrayList<>();
+		for (PShape shape : shapes) {
+			@SuppressWarnings("unchecked")
+			List<NodedSegmentString> shapeSegs = SegmentStringUtil.extractNodedSegmentStrings(fromPShape(shape));
+			segs.addAll(shapeSegs);
+		}
 		return PGS.polygonizeSegments(segs, true);
 	}
 
