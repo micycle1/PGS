@@ -514,11 +514,13 @@ final class PGS {
 	/**
 	 * Creates a 2D KDTree populated with <code>points</code>.
 	 */
-	static KDTree<PVector> makeKdtree(Collection<PVector> points) {
+	static KDTree<PVector> makeKdtree(@Nullable Collection<PVector> points) {
 		KDTree<PVector> tree = KDTree.create(IndexConfig.create(2).setDefensiveKeyCopy(false));
-		points.forEach(p -> {
-			tree.insert(new double[] { p.x, p.y }, p);
-		});
+		if (points != null) {
+			points.forEach(p -> {
+				tree.insert(new double[] { p.x, p.y }, p);
+			});
+		}
 		return tree;
 	}
 

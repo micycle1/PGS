@@ -1,12 +1,17 @@
 package micycle.pgs;
 
+import static micycle.pgs.PGS_Conversion.fromPShape;
 import static micycle.pgs.PGS_Conversion.toPShape;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.locationtech.jts.geom.Coordinate;
@@ -28,6 +33,7 @@ import org.locationtech.jts.util.GeometricShapeFactory;
 
 import it.unimi.dsi.util.XoRoShiRo128PlusRandom;
 import micycle.hobbycurves.HobbyCurve;
+import micycle.hobbycurves.HobbyNetwork;
 import micycle.pgs.PGS_Contour.OffsetStyle;
 import micycle.pgs.color.Colors;
 import micycle.pgs.commons.BezierShapeGenerator;
@@ -1070,19 +1076,81 @@ public class PGS_Construction {
 		double[][] beziers = curve.getBeziers();
 
 		List<PVector> curveVertices = Arrays.stream(beziers).parallel().flatMap(b -> {
-			// unpack the array into the 4 PVector points
-			int i = 0;
-			PVector p1 = new PVector((float) b[i++], (float) b[i++]);
-			PVector cp1 = new PVector((float) b[i++], (float) b[i++]);
-			PVector cp2 = new PVector((float) b[i++], (float) b[i++]);
-			PVector p2 = new PVector((float) b[i++], (float) b[i]);
-
-			PShape bezierShape = PGS_Conversion.fromCubicBezier(p1, cp1, cp2, p2);
-
-			return PGS_Conversion.toPVector(bezierShape).stream(); // to stream (for flattening)
+			return PGS_Conversion.toPVector(fromHobbyBezier(b)).stream(); // to stream (for flattening)
 		}).toList();
 
 		return PGS_Conversion.toPathPShape(curveVertices);
+	}
+
+	/**
+	 * Creates a Hobby Network from the edges of a shape. This generalises
+	 * {@link #createHobbyCurve(List, double) Hobby Curves} from paths to trees and
+	 * other networks: each straight edge is replaced by a smooth curve joining the
+	 * same two vertices, and the directions of all curves are solved for together.
+	 * <p>
+	 * Where two edges meet, the curve passes smoothly through the vertex. Where
+	 * three or more edges meet (a "junction"), the shape of the curves is governed
+	 * by the <code>stiffness</code> and <code>continuation</code> parameters.
+	 * <p>
+	 * The input is typically a tree, such as the output of
+	 * {@link PGS_PointSet#minimumSpanningTree(java.util.Collection)
+	 * minimumSpanningTree()}, but it may contain cycles and may be disconnected.
+	 * Edges are joined only where they share a vertex (edges that merely cross are
+	 * not), and repeated edges are used once.
+	 *
+	 * @param network      a lineal shape whose edges form the network (such as a
+	 *                     <code>LINES</code> shape, a path, or a GROUP of these).
+	 *                     The edges of polygons and meshes are accepted too.
+	 * @param stiffness    how strongly the curves that meet at a junction are
+	 *                     spread apart, between 0 and 1. At 0, each curve ends at
+	 *                     the junction independently of the others; at 1, curves
+	 *                     leave the junction at equal angles. A suitable default is
+	 *                     0.5. Has no effect if continuation is 1.
+	 * @param continuation how strongly curves flow through junctions, between 0 and
+	 *                     1. At 0, junctions are governed by stiffness alone; at 1,
+	 *                     by continuation alone. Higher values suit trees having
+	 *                     many short offshoots, whose main branches would otherwise
+	 *                     have a kink at each junction.
+	 * @return a GROUP PShape having one path per unique edge of the input, in the
+	 *         same order
+	 * @since 2.3
+	 */
+	public static PShape createHobbyNetwork(PShape network, double stiffness, double continuation) {
+		final Set<PEdge> uniqueEdges = new LinkedHashSet<>(PGS_SegmentSet.fromPShape(network));
+
+		final Map<PVector, Integer> knotIndices = new HashMap<>();
+		final List<PVector> knots = new ArrayList<>();
+		final int[][] edges = new int[uniqueEdges.size()][];
+		int i = 0;
+		for (PEdge edge : uniqueEdges) {
+			edges[i++] = new int[] { indexKnot(edge.a, knotIndices, knots), indexKnot(edge.b, knotIndices, knots) };
+		}
+
+		final HobbyNetwork hobbyNetwork = new HobbyNetwork(PGS_Conversion.toArray(knots), edges, stiffness, continuation);
+
+		return PGS_Conversion.fromChildren(Arrays.stream(hobbyNetwork.getBeziers()).map(PGS_Construction::fromHobbyBezier).toList());
+	}
+
+	/** Gets the index of a knot, first adding it to the list if it's new. */
+	private static int indexKnot(PVector knot, Map<PVector, Integer> indices, List<PVector> knots) {
+		return indices.computeIfAbsent(knot, k -> {
+			knots.add(k);
+			return knots.size() - 1;
+		});
+	}
+
+	/**
+	 * Converts a bezier curve from the Hobby Curves library (a flat array of start,
+	 * control point 1, control point 2 and end coordinates) to a path.
+	 */
+	private static PShape fromHobbyBezier(double[] b) {
+		int i = 0;
+		PVector p1 = new PVector((float) b[i++], (float) b[i++]);
+		PVector cp1 = new PVector((float) b[i++], (float) b[i++]);
+		PVector cp2 = new PVector((float) b[i++], (float) b[i++]);
+		PVector p2 = new PVector((float) b[i++], (float) b[i]);
+
+		return PGS_Conversion.fromCubicBezier(p1, cp1, cp2, p2);
 	}
 
 	/**

@@ -23,8 +23,6 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.CoordinateXYZM;
 import org.tinfour.common.IIncrementalTin;
 import org.tinfour.common.Vertex;
-import org.tinspin.index.IndexConfig;
-import org.tinspin.index.PointMap;
 
 import it.unimi.dsi.fastutil.objects.Object2DoubleOpenHashMap;
 import it.unimi.dsi.util.XoRoShiRo128PlusRandom;
@@ -86,7 +84,7 @@ public final class PGS_PointSet {
 	 * @return the points remaining after pruning
 	 */
 	public static List<PVector> prunePointsWithinDistance(List<PVector> points, double distanceTolerance) {
-		final PointMap<Object> tree = PointMap.Factory.createKdTree(IndexConfig.create(2).setDefensiveKeyCopy(false));
+		var tree = PGS.makeKdtree(null);
 		final List<PVector> newPoints = new ArrayList<>();
 		for (PVector p : points) {
 			final double[] coords = new double[] { p.x, p.y };
