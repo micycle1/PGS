@@ -650,12 +650,7 @@ public final class PGS_Contour {
 	 */
 	public static PShape isolinesFromFunction(double[] bounds, double sampleSpacing, double contourInterval, DoubleBinaryOperator valueFunction,
 			double isolineMin, double isolineMax) {
-		var isolines = MarchingSquares.isolines(bounds, sampleSpacing, contourInterval, isolineMin, isolineMax, valueFunction).keySet();
-
-		var out = PGS_Conversion.flatten(isolines);
-		PGS_Conversion.setAllStrokeColor(out, Colors.PINK, 4, PConstants.SQUARE);
-
-		return out;
+		return styleIsolines(MarchingSquares.isolines(bounds, sampleSpacing, contourInterval, isolineMin, isolineMax, valueFunction).keySet());
 	}
 
 	/**
@@ -682,12 +677,127 @@ public final class PGS_Contour {
 	 * @since 2.2
 	 */
 	public static PShape isolineZeroFromFunction(double[] bounds, double sampleSpacing, DoubleBinaryOperator valueFunction) {
-		var isolines = MarchingSquares.isolineZero(bounds, sampleSpacing, valueFunction).keySet();
+		return styleIsolines(MarchingSquares.isolineZero(bounds, sampleSpacing, valueFunction).keySet());
+	}
 
+	private static PShape styleIsolines(Collection<PShape> isolines) {
 		var out = PGS_Conversion.flatten(isolines);
-		PGS_Conversion.setAllStrokeColor(out, Colors.PINK, 4, PConstants.SQUARE);
+		PGS_Conversion.setAllStrokeColor(out, Colors.PINK, 8, PConstants.SQUARE);
 
 		return out;
+	}
+
+	/**
+	 * Generates a Chladni figure (also known as a cymatic pattern) representing the
+	 * nodal lines of a vibrating square plate.
+	 * <p>
+	 * The pattern is produced by the interference of two standing waves of
+	 * different spatial frequencies. The resulting curves correspond to locations
+	 * of zero displacement, where particles would accumulate on a vibrating plate.
+	 * <p>
+	 * Higher mode values generally produce finer, more intricate patterns.
+	 * Non-integer modes are supported for additional geometric variation. Swapping
+	 * {@code n} and {@code m} produces the same pattern.
+	 *
+	 * @param size width and height of the pattern
+	 * @param n    first wave mode
+	 * @param m    second wave mode
+	 * @return a PShape containing the nodal curves
+	 * @since 2.3
+	 */
+	public static PShape chladni(double size, double n, double m) {
+		final double samples = Math.max(128, 16 * Math.max(Math.abs(n), Math.abs(m)));
+		return chladni(size, n, m, size / samples);
+	}
+
+	/**
+	 * Generates a Chladni figure using the specified spatial sampling interval.
+	 *
+	 * @param size          width and height of the pattern
+	 * @param n             first wave mode
+	 * @param m             second wave mode
+	 * @param sampleSpacing maximum distance between samples (reduced slightly where
+	 *                      needed to fit the size exactly); smaller values yield
+	 *                      more accurate contours
+	 * @since 2.3
+	 * @return a PShape containing the nodal curves
+	 */
+	public static PShape chladni(double size, double n, double m, double sampleSpacing) {
+		return chladni(size, n, m, -1, 0, 0, sampleSpacing);
+	}
+
+	/**
+	 * Generates a generalised Chladni figure by combining two standing wave modes
+	 * with configurable relative amplitude and phase offsets.
+	 * <p>
+	 * The displacement field is defined by:
+	 * 
+	 * <pre>
+	 * f(x,y) = cos(nx + pN) cos(my + pM)
+	 *        + a cos(mx + pM) cos(ny + pN)
+	 * </pre>
+	 * 
+	 * where coordinates are centred and normalised relative to the plate size. The
+	 * zero-level contours of this field form the resulting pattern.
+	 * <p>
+	 * An amplitude of -1 produces the conventional antisymmetric Chladni pattern; 1
+	 * produces a symmetric combination; 0 produces a rectangular standing-wave
+	 * grid. Phase offsets of PI/2 select sine rather than cosine basis functions,
+	 * up to sign.
+	 *
+	 * @param size          width and height of the pattern
+	 * @param n             first wave mode
+	 * @param m             second wave mode
+	 * @param amplitude     relative amplitude of the second wave
+	 * @param phaseN        phase offset of the first mode, in radians
+	 * @param phaseM        phase offset of the second mode, in radians
+	 * @param sampleSpacing maximum distance between adjacent samples (reduced
+	 *                      slightly where needed to fit the size exactly)
+	 * @return a PShape containing the nodal curves
+	 * @since 2.3
+	 */
+	public static PShape chladni(double size, double n, double m, double amplitude, double phaseN, double phaseM, double sampleSpacing) {
+		if (!(size > 0) || !(sampleSpacing > 0) || !Double.isFinite(size) || !Double.isFinite(sampleSpacing)) {
+			throw new IllegalArgumentException("Size and sample spacing must be finite and positive.");
+		}
+
+		if (!Double.isFinite(n) || !Double.isFinite(m) || !Double.isFinite(amplitude) || !Double.isFinite(phaseN) || !Double.isFinite(phaseM)) {
+			throw new IllegalArgumentException("Wave parameters must be finite.");
+		}
+
+		if (n == m && phaseN == phaseM && amplitude == -1) {
+			return new PShape();
+//	        throw new IllegalArgumentException("Identical opposing wave modes produce a zero field.");
+		}
+
+		final double kN = n * Math.PI / size;
+		final double kM = m * Math.PI / size;
+		final double h = size * 0.5;
+
+		// round up, so that samples span the plate exactly
+		final int samples = Math.addExact((int) Math.ceil(size / sampleSpacing), 1);
+		final float[] z = new float[Math.multiplyExact(samples, samples)];
+
+		// the field is separable, so cosines are needed per row/column, not per sample
+		final double[] cosN = new double[samples];
+		final double[] cosM = new double[samples];
+		final double spacing = size / (samples - 1);
+		for (int i = 0; i < samples; i++) {
+			final double p = i * spacing - h;
+			cosN[i] = FastMath.cos(kN * p + phaseN);
+			cosM[i] = FastMath.cos(kM * p + phaseM);
+		}
+
+		for (int iy = 0; iy < samples; iy++) {
+			final double ny = cosN[iy];
+			final double my = cosM[iy];
+			final int row = iy * samples;
+			for (int ix = 0; ix < samples; ix++) {
+				z[row + ix] = (float) (cosN[ix] * my + amplitude * cosM[ix] * ny);
+			}
+		}
+
+		return styleIsolines(MarchingSquares.isolineZero(z, samples, samples, new double[] { 0, 0, size, size }).keySet());
 	}
 
 	/**

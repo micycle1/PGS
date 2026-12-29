@@ -261,9 +261,11 @@ Much of the functionality (but by no means all) is demonstrated below:
   </tr>
   <tr>
     <td align="center" valign="center"><b>Venation</td>
+    <td align="center" valign="center"><b>Chladni</td>
   </tr>
   <tr>
     <td valign="top" width="25%"><img src="resources/contour/venation.png"></td>
+    <td valign="top" width="25%"><img src="resources/contour/chladni.gif"></td>
   </tr>
 </table>
 

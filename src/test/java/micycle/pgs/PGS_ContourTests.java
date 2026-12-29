@@ -2,11 +2,15 @@ package micycle.pgs;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.function.DoubleBinaryOperator;
 
 import org.jgrapht.GraphTests;
 import org.jgrapht.alg.connectivity.ConnectivityInspector;
@@ -14,6 +18,7 @@ import org.jgrapht.graph.SimpleGraph;
 import org.junit.jupiter.api.Test;
 import org.locationtech.jts.geom.Geometry;
 
+import micycle.pgs.commons.MarchingSquares;
 import micycle.pgs.commons.PEdge;
 import processing.core.PConstants;
 import processing.core.PShape;
@@ -124,5 +129,74 @@ class PGS_ContourTests {
 
 		assertThrows(IllegalArgumentException.class, () -> PGS_Contour.venation(shape, 0, 1));
 		assertEquals(0, PGS_Contour.venation(new PShape(PConstants.GROUP), 20, 1).getChildCount());
+	}
+
+	@Test
+	void testIsolineZeroGridMatchesFunction() {
+		// not square, so that swapped axes are caught
+		double[] bounds = { -8, 4, 24, 20 };
+		double spacing = 0.5;
+		int nx = 65;
+		int ny = 33;
+		DoubleBinaryOperator f = (x, y) -> Math.sin(x * 0.7) + Math.cos(y * 0.9) * 0.8;
+		float[] z = new float[nx * ny];
+		for (int iy = 0; iy < ny; iy++) {
+			for (int ix = 0; ix < nx; ix++) {
+				z[iy * nx + ix] = (float) f.applyAsDouble(bounds[0] + ix * spacing, bounds[1] + iy * spacing);
+			}
+		}
+
+		List<PVector> expected = vertices(MarchingSquares.isolineZero(bounds, spacing, f).keySet());
+		assertFalse(expected.isEmpty());
+		assertEquals(expected, vertices(MarchingSquares.isolineZero(z, nx, ny, bounds).keySet()));
+	}
+
+	@Test
+	void testIsolineZeroGridInvalid() {
+		double[] bounds = { 0, 0, 10, 10 };
+		assertThrows(IllegalArgumentException.class, () -> MarchingSquares.isolineZero(new float[5], 5, 1, bounds));
+		assertThrows(IllegalArgumentException.class, () -> MarchingSquares.isolineZero(new float[8], 3, 3, bounds));
+		assertThrows(IllegalArgumentException.class, () -> MarchingSquares.isolineZero(new float[9], 3, 3, new double[2]));
+	}
+
+	@Test
+	void testChladniVerticesLieOnNodalLines() {
+		double size = 1000, n = 3, m = 5, a = 0.5, pN = 0.3, pM = 0.7;
+		List<PVector> vertices = vertices(PGS_Conversion.getChildren(PGS_Contour.chladni(size, n, m, a, pN, pM, 4)));
+		assertFalse(vertices.isEmpty());
+		double kN = n * Math.PI / size;
+		double kM = m * Math.PI / size;
+		for (PVector v : vertices) {
+			double x = v.x - size / 2;
+			double y = v.y - size / 2;
+			double f = Math.cos(kN * x + pN) * Math.cos(kM * y + pM) + a * Math.cos(kM * x + pM) * Math.cos(kN * y + pN);
+			assertEquals(0, f, 0.005);
+		}
+	}
+
+	@Test
+	void testChladniSpansSize() {
+		// neither size is a multiple of the sample spacing. The diagonals are always
+		// nodal lines, so the figure should reach every corner.
+		assertSpans(1000, PGS_Contour.chladni(1000, 3, 8.3));
+		assertSpans(100, PGS_Contour.chladni(100, 1, 2, 30));
+	}
+
+	private static void assertSpans(double size, PShape shape) {
+		List<PVector> vertices = vertices(PGS_Conversion.getChildren(shape));
+		assertEquals(0, vertices.stream().mapToDouble(v -> v.x).min().orElseThrow(), 1e-3);
+		assertEquals(0, vertices.stream().mapToDouble(v -> v.y).min().orElseThrow(), 1e-3);
+		assertEquals(size, vertices.stream().mapToDouble(v -> v.x).max().orElseThrow(), 1e-3);
+		assertEquals(size, vertices.stream().mapToDouble(v -> v.y).max().orElseThrow(), 1e-3);
+	}
+
+	private static List<PVector> vertices(Collection<PShape> paths) {
+		List<PVector> vertices = new ArrayList<>();
+		for (PShape path : paths) {
+			for (int i = 0; i < path.getVertexCount(); i++) {
+				vertices.add(path.getVertex(i));
+			}
+		}
+		return vertices;
 	}
 }
