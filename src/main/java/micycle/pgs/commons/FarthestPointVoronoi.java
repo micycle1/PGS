@@ -16,6 +16,7 @@ import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.LineString;
 import org.locationtech.jts.geom.MultiPoint;
+import org.locationtech.jts.geom.MultiPolygon;
 import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.Polygon;
 import org.locationtech.jts.geom.Triangle;
@@ -83,7 +84,7 @@ public class FarthestPointVoronoi {
 	 * Compute the farthest‐site Voronoi diagram of the sites, as regions clipped
 	 * according to the user-defined envelope (if present).
 	 */
-	public Geometry getDiagram() {
+	public MultiPolygon getDiagram() {
 		getDCEL();
 
 		var clipPoly = ((Polygon) gf.toGeometry(env)).getExteriorRing();

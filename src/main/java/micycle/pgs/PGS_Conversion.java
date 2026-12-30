@@ -1074,8 +1074,8 @@ public final class PGS_Conversion {
 	 * @since 1.3.0
 	 * @see #toDualGraph(PShape)
 	 */
-	public static SimpleGraph<PVector, PEdge> toGraph(PShape shape) {
-		final SimpleGraph<PVector, PEdge> graph = new SimpleWeightedGraph<>(PEdge.class);
+	public static SimpleWeightedGraph<PVector, PEdge> toGraph(PShape shape) {
+		final SimpleWeightedGraph<PVector, PEdge> graph = new SimpleWeightedGraph<>(PEdge.class);
 
 		for (PShape child : getChildren(shape)) {
 

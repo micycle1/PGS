@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import org.jgrapht.graph.DefaultEdge;
-import org.jgrapht.graph.SimpleGraph;
 import org.jgrapht.graph.SimpleWeightedGraph;
 import org.locationtech.jts.algorithm.Orientation;
 import org.locationtech.jts.algorithm.locate.IndexedPointInAreaLocator;
@@ -673,8 +672,8 @@ public final class PGS_Triangulation {
 	 * @see #toTinfourGraph(IIncrementalTin)
 	 * @see #toDualGraph(IIncrementalTin)
 	 */
-	public static SimpleGraph<PVector, PEdge> toGraph(IIncrementalTin triangulation) {
-		final SimpleGraph<PVector, PEdge> graph = new SimpleWeightedGraph<>(PEdge.class);
+	public static SimpleWeightedGraph<PVector, PEdge> toGraph(IIncrementalTin triangulation) {
+		final SimpleWeightedGraph<PVector, PEdge> graph = new SimpleWeightedGraph<>(PEdge.class);
 		final boolean notConstrained = triangulation.getConstraints().isEmpty();
 		triangulation.edges().forEach(e -> {
 			if (notConstrained || e.isConstraintRegionMember()) {
@@ -733,8 +732,8 @@ public final class PGS_Triangulation {
 	 * @return a simple weighted dual graph
 	 * @see #toTinfourGraph(IIncrementalTin)
 	 */
-	public static SimpleGraph<SimpleTriangle, DefaultEdge> toDualGraph(IIncrementalTin triangulation) {
-		final SimpleGraph<SimpleTriangle, DefaultEdge> graph = new SimpleWeightedGraph<>(DefaultEdge.class);
+	public static SimpleWeightedGraph<SimpleTriangle, DefaultEdge> toDualGraph(IIncrementalTin triangulation) {
+		final SimpleWeightedGraph<SimpleTriangle, DefaultEdge> graph = new SimpleWeightedGraph<>(DefaultEdge.class);
 		// vertex supplier required in some graph algorithms
 		QuadEdge dummy = new QuadEdge(0);
 		graph.setVertexSupplier(() -> new SimpleTriangle(null, dummy, dummy, dummy));
