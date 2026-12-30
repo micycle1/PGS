@@ -95,7 +95,6 @@ public class FastOverlapRegions {
 			Stream.Builder<IntersectPatch> builder = Stream.builder();
 			Geometry a = igA.geom;
 
-			@SuppressWarnings("unchecked")
 			List<IndexedGeom> candidates = spatialIndex.query(a.getEnvelopeInternal());
 
 			for (IndexedGeom igB : candidates) {

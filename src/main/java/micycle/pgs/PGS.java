@@ -352,9 +352,10 @@ final class PGS {
 			polygonizer.add(l);
 		});
 
-		List<Polygon> polys = (List<Polygon>) polygonizer.getPolygons();
+		Collection<Polygon> polys = polygonizer.getPolygons();
 		// polygonizer preserves poly order but not vertex order
 		polys.forEach(poly -> poly.normalize());
+//		polys = dropHolePolygons(polys, false); // TODO? - Polygonizer(true) does this
 		return PGS_Conversion.toPShape(polys);
 	}
 
@@ -378,7 +379,7 @@ final class PGS {
 	 * @return a geometry containing only the “filled” faces, with holes inferred
 	 *         from nesting.
 	 */
-	static Geometry dropHolePolygons(List<Polygon> polygonizerFaces, boolean dissolve) {
+	static Geometry dropHolePolygons(Collection<Polygon> polygonizerFaces, boolean dissolve) {
 		// method could be optimised, but shouldn't need used much
 		if (polygonizerFaces == null || polygonizerFaces.isEmpty()) {
 			return new GeometryFactory().createGeometryCollection();

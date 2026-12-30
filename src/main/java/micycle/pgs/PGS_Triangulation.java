@@ -703,8 +703,8 @@ public final class PGS_Triangulation {
 	 * @see #toGraph(IIncrementalTin)
 	 * @see #toDualGraph(IIncrementalTin)
 	 */
-	public static SimpleGraph<Vertex, IQuadEdge> toTinfourGraph(IIncrementalTin triangulation) {
-		final SimpleGraph<Vertex, IQuadEdge> graph = new SimpleWeightedGraph<>(IQuadEdge.class);
+	public static SimpleWeightedGraph<Vertex, IQuadEdge> toTinfourGraph(IIncrementalTin triangulation) {
+		final SimpleWeightedGraph<Vertex, IQuadEdge> graph = new SimpleWeightedGraph<>(IQuadEdge.class);
 		final boolean notConstrained = triangulation.getConstraints().isEmpty();
 		triangulation.edges().forEach(e -> {
 			if ((notConstrained || e.isConstraintRegionMember())) {

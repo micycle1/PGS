@@ -1133,12 +1133,12 @@ public final class PGS_Conversion {
 	}
 
 	/**
-	 * Converts a given SimpleGraph consisting of PVectors and PEdges into a PShape
-	 * by polygonizing its edges. Nested rings are inferred as holes of the
-	 * enclosing polygon, rather than returned as separate overlapping polygons.
+	 * Converts a graph into a PShape by polygonizing its edges. Nested rings are
+	 * interpreted as holes of the enclosing polygon, rather than returned as separate
+	 * overlapping polygons.
 	 * 
-	 * @param graph the graph to be converted into a PShape.
-	 * @return a PShape representing the polygonized edges of the graph.
+	 * @param graph the graph to polygonize.
+	 * @return a PShape representing the polygonized graph.
 	 * @since 1.4.0
 	 */
 	public static PShape fromGraph(SimpleGraph<PVector, PEdge> graph) {
@@ -1146,7 +1146,7 @@ public final class PGS_Conversion {
 		var edges = graph.edgeSet().stream().map(e -> PGS.createLineString(e.a, e.b)).toList();
 		polygonizer.add(edges);
 		@SuppressWarnings("unchecked")
-		List<Polygon> polys = (List<Polygon>) polygonizer.getPolygons();
+		Collection<Polygon> polys = polygonizer.getPolygons();
 		return toPShape(PGS.dropHolePolygons(polys, false));
 	}
 
