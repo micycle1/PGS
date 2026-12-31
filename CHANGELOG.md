@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `PGS_Contour.medialAxis()` no longer throws an exception on shapes like rectangles, and no longer returns an empty result for shapes with cocircular vertices (such as ellipses and densely sampled circles).
 * `PGS_ShapeBoolean.overlapRegions()` no longer throws an exception when inputs share boundary runs or touch at points.
 * `PGS_Contour.distanceTree()` no longer throws an exception on a disconnected mesh; vertices that cannot be reached from the source are omitted.
+* `PGS_SegmentSet.getPolygonInteriorSegments()` no longer returns segments that cross a concavity, hole or gap in the shape.
 * `PGS_Optimisation.maximumInscribedAARectangle()` no longer throws on shapes with negative coordinates.
 * `PGS_Construction.createSuperShape()` now returns a closed polygon (previously an open path), and its outermost point now lies at exactly `radius`.
 * `PGS_Morphology.interpolate()` now returns a polygon (previously a closed line). It also accepts closed lines as input.
