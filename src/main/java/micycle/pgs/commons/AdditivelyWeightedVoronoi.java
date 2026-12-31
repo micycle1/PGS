@@ -1,5 +1,7 @@
 package micycle.pgs.commons;
 
+import java.math.BigDecimal;
+import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -16,8 +18,10 @@ import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryCollection;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Polygon;
-import org.locationtech.jts.math.DD;
 import org.locationtech.jts.operation.valid.IsValidOp;
+
+import com.github.micycle1.robustpredicates.QuadraticRoot;
+import com.github.micycle1.robustpredicates.RobustPredicates;
 
 import net.jafama.FastMath;
 
@@ -50,6 +54,9 @@ import net.jafama.FastMath;
  * dw = w_j - w_i
  * D  = (dx^2 + dy^2 - dw^2) / 2
  * </pre>
+ * Breakpoints store a unit direction and the two constraints defining the
+ * crossing. Overlapping direction error bounds trigger an exact comparison
+ * of the selected half-angle roots using the original inputs.
  *
  * The cell is the upper envelope of these sinusoids, including four additional
  * constraints representing the clipping rectangle.
@@ -72,8 +79,6 @@ import net.jafama.FastMath;
  * @author Michael Carleton
  */
 public class AdditivelyWeightedVoronoi {
-	private static final double PI = Math.PI;
-	private static final double TWO_PI = 2 * PI;
 	private static final int RIGHT = -1;
 	private static final int TOP = -2;
 	private static final int LEFT = -3;
@@ -83,10 +88,9 @@ public class AdditivelyWeightedVoronoi {
 	private static final int WORK_BLOCK = 64;
 	private static final int MAX_SUBDIVISION_DEPTH = 64;
 
-	/*
-	 * Angular roundoff, not a spatial merging tolerance.
-	 */
-	private static final double ANG_EPS = 8 * Math.ulp(TWO_PI);
+	// Upper bound on relative error for the filtered squared distances (see separation).
+	private static final double REL_ERROR = 1e-10;
+	private static final MathContext CONSTRUCTION = MathContext.DECIMAL128;
 	private static final double DEFAULT_BOUNDS_SCALE = 1.5;
 	private final GeometryFactory gf;
 	private final double tolerance;
@@ -143,13 +147,18 @@ public class AdditivelyWeightedVoronoi {
 	 * @return non-empty polygonal cells
 	 */
 	public List<Polygon> computeCells(List<Coordinate> sites, Envelope bounds) {
+		return computeCells(sites, bounds, false);
+	}
+
+	// Sequential reference traversal for checking the spatial pruning and parallel path.
+	List<Polygon> computeCells(List<Coordinate> sites, Envelope bounds, boolean exhaustive) {
 		defects = 0;
 
 		if (sites == null || sites.isEmpty()) {
 			return List.of();
 		}
 
-		Run run = new Run(sites, bounds, strict);
+		Run run = new Run(sites, bounds, strict, exhaustive);
 		List<Polygon> result = run.compute();
 		defects = run.defectCount;
 
@@ -167,7 +176,9 @@ public class AdditivelyWeightedVoronoi {
 		final double[] w;
 		final int[] active;
 		final int shift;
-		final double scale;
+		final double[] originalX;
+		final double[] originalY;
+		final boolean[] predicateSafe;
 		final double tol;
 		final double xmin;
 		final double xmax;
@@ -177,12 +188,14 @@ public class AdditivelyWeightedVoronoi {
 		final Geometry clipGeometry;
 		final boolean trim;
 		final boolean check;
+		final boolean exhaustive;
 		final SpatialIndex index;
 		final HalfEdge[][] cells;
 		final boolean[] rejected;
 		int defectCount;
 
-		Run(List<Coordinate> sites, Envelope bounds, boolean check) {
+		Run(List<Coordinate> sites, Envelope bounds, boolean check, boolean exhaustive) {
+			this.exhaustive = exhaustive;
 			this.check = check;
 			n = sites.size();
 			x = new double[n];
@@ -209,7 +222,7 @@ public class AdditivelyWeightedVoronoi {
 				data.expandToInclude(x[i], y[i]);
 			}
 
-			active = deduplicate();
+			int[] unique = deduplicate();
 			clip = bounds == null ? defaultClip(data, minWeight, maxWeight) : new Envelope(bounds);
 
 			validateBounds(clip);
@@ -221,7 +234,7 @@ public class AdditivelyWeightedVoronoi {
 			Envelope box = new Envelope(clip);
 			boolean external = false;
 
-			for (int i : active) {
+			for (int i : unique) {
 				if (x[i] <= clip.getMinX() || x[i] >= clip.getMaxX() || y[i] <= clip.getMinY() || y[i] >= clip.getMaxY()) {
 					external = true;
 					break;
@@ -251,31 +264,42 @@ public class AdditivelyWeightedVoronoi {
 			 */
 			double magnitude = maxAbs(box);
 			shift = -Math.getExponent(magnitude);
-			scale = Math.scalb(1.0, shift);
+			originalX = x.clone();
+			originalY = y.clone();
+			predicateSafe = new boolean[n];
 			double scaledTolerance = Math.scalb(tolerance, shift);
 			tol = scaledTolerance > 0 ? scaledTolerance : Double.MIN_VALUE;
 
 			for (int i = 0; i < n; i++) {
-				x[i] = Math.scalb(x[i], shift);
-				y[i] = Math.scalb(y[i], shift);
+				predicateSafe[i] = safeExponent(x[i]) && safeExponent(y[i]) && safeExponent(w[i]);
+				x[i] = scaledCoordinate(x[i]);
+				y[i] = scaledCoordinate(y[i]);
 			}
 
-			xmin = Math.scalb(box.getMinX(), shift);
-			xmax = Math.scalb(box.getMaxX(), shift);
-			ymin = Math.scalb(box.getMinY(), shift);
-			ymax = Math.scalb(box.getMaxY(), shift);
+			xmin = scaledCoordinate(box.getMinX());
+			xmax = scaledCoordinate(box.getMaxX());
+			ymin = scaledCoordinate(box.getMinY());
+			ymax = scaledCoordinate(box.getMaxY());
 
 			if (!(xmin < xmax && ymin < ymax)) {
 				throw failure("Working bounds lost numerical precision");
 			}
 
-			for (int i : active) {
+			for (int i : unique) {
 				if (!(x[i] > xmin && x[i] < xmax && y[i] > ymin && y[i] < ymax)) {
 					throw failure("Site not strictly inside working bounds: " + i);
 				}
 			}
 
-			index = new SpatialIndex();
+			// After removing hidden sites every remaining pair has Q > 0.
+			// Containment is transitive, so all searches can use the same tree.
+			SpatialIndex all = new SpatialIndex(unique);
+			if (minWeight == maxWeight) {
+				active = unique;
+			} else {
+				active = Arrays.stream(unique).filter(i -> !all.hidden(i, all.root)).toArray();
+			}
+			index = active.length == unique.length ? all : new SpatialIndex(active);
 			cells = new HalfEdge[n][];
 			rejected = new boolean[n];
 		}
@@ -286,7 +310,7 @@ public class AdditivelyWeightedVoronoi {
 			 */
 			int blocks = (active.length + WORK_BLOCK - 1) / WORK_BLOCK;
 
-			forRange(blocks, active.length >= PARALLEL_THRESHOLD, block -> {
+			forRange(blocks, !exhaustive && active.length >= PARALLEL_THRESHOLD, block -> {
 				Builder builder = new Builder();
 				int first = block * WORK_BLOCK;
 				int last = Math.min(active.length, first + WORK_BLOCK);
@@ -320,7 +344,7 @@ public class AdditivelyWeightedVoronoi {
 			/*
 			 * Stage 3: flatten each undirected edge exactly once.
 			 */
-			forRange(active.length, active.length >= PARALLEL_THRESHOLD, k -> flattenCellEdges(active[k]));
+			forRange(active.length, !exhaustive && active.length >= PARALLEL_THRESHOLD, k -> flattenCellEdges(active[k]));
 
 			/*
 			 * Stage 4: assemble polygons from shared geometry.
@@ -331,7 +355,7 @@ public class AdditivelyWeightedVoronoi {
 			 */
 			IntStream output = IntStream.range(0, n);
 
-			if (active.length >= PARALLEL_THRESHOLD) {
+			if (!exhaustive && active.length >= PARALLEL_THRESHOLD) {
 				output = output.parallel();
 			}
 
@@ -372,6 +396,14 @@ public class AdditivelyWeightedVoronoi {
 			return ids;
 		}
 
+		private double scaledCoordinate(double value) {
+			double scaled = Math.scalb(value, shift);
+			if (Math.scalb(scaled, -shift) != value) {
+				throw failure("Loss of precision scaling coordinate " + value);
+			}
+			return scaled;
+		}
+
 		double weightDifference(double a, double b) {
 			double difference = a - b;
 
@@ -402,9 +434,37 @@ public class AdditivelyWeightedVoronoi {
 		 */
 		private final class SpatialIndex {
 			final Node root;
+			final int[] ids;
 
-			SpatialIndex() {
-				root = build(0, active.length);
+			SpatialIndex(int[] ids) {
+				this.ids = ids;
+				root = build(0, ids.length);
+			}
+
+			private boolean hidden(int i, Node node) {
+				if (!exhaustive) {
+					if (node.maxWeight <= w[i]) {
+						return false;
+					}
+					// The L-infinity distance to the box bounds Euclidean distance
+					// from below. Round down before comparing with the upper weight gap.
+					double dx = Math.max(node.xmin - x[i], x[i] - node.xmax);
+					double dy = Math.max(node.ymin - y[i], y[i] - node.ymax);
+					double dw = Math.nextUp(Math.scalb(Math.nextUp(node.maxWeight - w[i]), shift));
+					if (Math.nextDown(Math.max(dx, dy)) > dw) {
+						return false;
+					}
+				}
+				if (node.left != null) {
+					return hidden(i, node.left) || hidden(i, node.right);
+				}
+				for (int k = node.lo; k < node.hi; k++) {
+					int j = ids[k];
+					if (w[j] > w[i] && separationSign(i, j) <= 0) {
+						return true;
+					}
+				}
+				return false;
 			}
 
 			private Node build(int lo, int hi) {
@@ -418,7 +478,7 @@ public class AdditivelyWeightedVoronoi {
 				double maxW = Double.NEGATIVE_INFINITY;
 
 				for (int k = lo; k < hi; k++) {
-					int i = active[k];
+					int i = ids[k];
 					minX = Math.min(minX, x[i]);
 					maxX = Math.max(maxX, x[i]);
 					minY = Math.min(minY, y[i]);
@@ -452,21 +512,21 @@ public class AdditivelyWeightedVoronoi {
 				while (lo < hi) {
 					int i = lo;
 					int j = hi;
-					int pivot = active[(lo + hi) >>> 1];
+					int pivot = ids[(lo + hi) >>> 1];
 
 					while (i <= j) {
-						while (compare(active[i], pivot, splitX) < 0) {
+						while (compare(ids[i], pivot, splitX) < 0) {
 							i++;
 						}
 
-						while (compare(active[j], pivot, splitX) > 0) {
+						while (compare(ids[j], pivot, splitX) > 0) {
 							j--;
 						}
 
 						if (i <= j) {
-							int t = active[i];
-							active[i] = active[j];
-							active[j] = t;
+							int t = ids[i];
+							ids[i] = ids[j];
+							ids[j] = t;
 							i++;
 							j--;
 						}
@@ -507,22 +567,19 @@ public class AdditivelyWeightedVoronoi {
 			double sy;
 			double sw;
 			double radius;
-			boolean dominated;
+			// Most comparisons do not split an interval. Only retain directions
+			// that become new breakpoints in the output buffer.
+			final Breakpoint beginScratch = new Breakpoint();
+			final Breakpoint endScratch = new Breakpoint();
 
 			HalfEdge[] build(int i) {
 				site = i;
 				sx = x[i];
 				sy = y[i];
 				sw = w[i];
-				dominated = false;
-
 				initialiseClip();
 
 				visit(index.root);
-
-				if (dominated) {
-					return null;
-				}
 
 				return makeRing();
 			}
@@ -545,44 +602,48 @@ public class AdditivelyWeightedVoronoi {
 
 				current.clear();
 
-				current.add(right, 0);
+				current.emit(right, START);
+				current.emit(top, corner(top, right, r, t));
+				current.emit(left, corner(left, top, -l, t));
+				current.emit(bottom, corner(bottom, left, -l, -b));
+				current.emit(right, corner(right, bottom, r, -b));
 
-				current.add(top, FastMath.atan2(t, r));
-
-				current.add(left, FastMath.atan2(t, -l));
-
-				current.add(bottom, FastMath.atan2(-b, -l) + TWO_PI);
-
-				current.add(right, FastMath.atan2(-b, r) + TWO_PI);
-
-				radius = FastMath.hypot(Math.max(l, r), Math.max(t, b));
-				radius = conservativeRadius(radius);
+				double diagonal = Math.hypot(Math.nextUp(Math.max(l, r)), Math.nextUp(Math.max(t, b)));
+				radius = Math.nextUp(Math.nextUp(diagonal));
 			}
 
-			/**
-			 * Lower bound on the distance to any potentially active bisector represented by
-			 * this subtree.
-			 */
-			private double lowerBound(Node node) {
+			private Breakpoint corner(Constraint next, Constraint previous, double dx, double dy) {
+				double norm = Math.hypot(dx, dy);
+				return new Breakpoint(next, previous, 1, dx / norm, dy / norm, 1e-14);
+			}
+
+			// Only a traversal heuristic. Rejection always uses the squared test below.
+			private double priority(Node node) {
 				double dx = Math.max(Math.max(node.xmin - sx, sx - node.xmax), 0);
 				double dy = Math.max(Math.max(node.ymin - sy, sy - node.ymax), 0);
-				double d = FastMath.hypot(dx, dy);
-				double dw = weightDifference(node.maxWeight, sw);
+				return Math.max(dx, dy) - weightDifference(node.maxWeight, sw);
+			}
 
-				if (dw == Double.POSITIVE_INFINITY) {
-					return Double.NEGATIVE_INFINITY;
+			private boolean prune(Node node) {
+				double px = Math.max(node.xmin, Math.min(sx, node.xmax));
+				double py = Math.max(node.ymin, Math.min(sy, node.ymax));
+				return prune(px, py, node.maxWeight);
+			}
+
+			private boolean prune(double px, double py, double weight) {
+				if (exhaustive || !Double.isFinite(radius)) {
+					return false;
 				}
-
-				if (dw == Double.NEGATIVE_INFINITY) {
-					return Double.POSITIVE_INFINITY;
+				// d > 2R + dw. Round every operation on the right upward.
+				double dw = Math.nextUp(Math.scalb(Math.nextUp(weight - sw), shift));
+				double upper = Math.nextUp(2 * radius + dw);
+				if (upper < 0) {
+					return true;
 				}
-
-				/*
-				 * Bias comparisons toward visiting ambiguous subtrees.
-				 */
-				double error = 16 * Math.ulp(Math.max(d, Math.abs(dw)));
-
-				return 0.5 * (d - dw) - error;
+				// Scaled coordinates are in [-2, 2], so no distance exceeds 8.
+				return upper < 8 && safeExponent(upper) && safeExponent(sx) && safeExponent(sy)
+						&& safeExponent(px) && safeExponent(py)
+						&& RobustPredicates.apolloniusSeparation2d(sx, sy, 0, px, py, upper) > 0;
 			}
 
 			/**
@@ -590,20 +651,12 @@ public class AdditivelyWeightedVoronoi {
 			 * queue while retaining branch-and-bound pruning.
 			 */
 			private void visit(Node node) {
-				if (dominated) {
-					return;
-				}
-
 				if (node.left == null) {
 					for (int k = node.lo; k < node.hi; k++) {
 						int j = active[k];
 
 						if (j != site) {
 							consider(j);
-
-							if (dominated) {
-								return;
-							}
 						}
 					}
 
@@ -612,100 +665,35 @@ public class AdditivelyWeightedVoronoi {
 
 				Node first = node.left;
 				Node second = node.right;
-				double firstBound = lowerBound(first);
-				double secondBound = lowerBound(second);
-
-				if (secondBound < firstBound) {
-					Node tmp = first;
-					first = second;
-					second = tmp;
-					double t = firstBound;
-					firstBound = secondBound;
-					secondBound = t;
+				if (priority(second) < priority(first)) {
+					first = node.right;
+					second = node.left;
 				}
 
-				if (firstBound <= radius) {
+				if (!prune(first)) {
 					visit(first);
 				}
 
 				/*
 				 * The first subtree may have substantially reduced radius.
 				 */
-				if (!dominated && secondBound <= radius) {
+				if (!prune(second)) {
 					visit(second);
 				}
 			}
 
 			private void consider(int j) {
+				if (prune(x[j], y[j], w[j])) {
+					return;
+				}
 				double dx = x[j] - sx;
 				double dy = y[j] - sy;
 				double dw = weightDifference(w[j], sw);
-
-				if (dw == Double.POSITIVE_INFINITY) {
-					dominated = true;
-					return;
-				}
-
-				if (dw == Double.NEGATIVE_INFINITY) {
-					return;
-				}
-
-				double d = FastMath.hypot(dx, dy);
-
-				if (!(d > 0)) {
-					throw failure("Distinct centres lost numerical separation: " + site + ", " + j);
-				}
-
-				double adw = Math.abs(dw);
-				double uncertainty = 16 * Math.ulp(Math.max(d, adw));
-
-				/*
-				 * Cheap candidate lower bound, computed before allocating a constraint.
-				 */
-				if (0.5 * (d - dw) - uncertainty > radius) {
-					return;
-				}
-
-				double den;
-
-				if (adw < d - uncertainty) {
-					/*
-					 * Factored difference of squares avoids most of the cancellation near internal
-					 * tangency.
-					 */
-					den = 0.5 * (d - adw) * (d + adw);
-				} else if (adw > d + uncertainty) {
-					if (dw > 0) {
-						dominated = true;
-					}
-
-					return;
-				} else {
-					/*
-					 * Filtered double-double predicate for nearly tangent pairs.
-					 */
-					DD discriminant = discriminant(site, j);
-					double value = discriminant.doubleValue();
-
-					if (!(value > 0)) {
-						if (dw >= 0) {
-							dominated = true;
-						}
-
-						return;
-					}
-
-					den = 0.5 * value;
-				}
-
-				if (!(den > 0) || !Double.isFinite(den)) {
-					throw failure("Unrepresentable site constraint: " + site + ", " + j);
-				}
-
+				double den = 0.5 * separation(site, j, dx, dy, dw);
 				Constraint candidate = new Constraint(j, dw, dx, dy, den);
 
 				if (insert(candidate)) {
-					radius = conservativeRadius(maxRadius());
+					radius = maxRadius();
 				}
 			}
 
@@ -718,102 +706,146 @@ public class AdditivelyWeightedVoronoi {
 			 */
 			private boolean insert(Constraint candidate) {
 				spare.clear();
-
 				boolean changed = false;
-
 				for (int k = 0; k < current.size; k++) {
 					Constraint incumbent = current.owner[k];
-					double lo = current.start[k];
-					double hi = k + 1 < current.size ? current.start[k + 1] : TWO_PI;
+					Breakpoint lo = current.start[k];
+					Breakpoint hi = k + 1 < current.size ? current.start[k + 1] : END;
+
 					double a = differenceOfProducts(candidate.a, incumbent.den, incumbent.a, candidate.den);
 					double b = differenceOfProducts(candidate.b, incumbent.den, incumbent.b, candidate.den);
 					double c = differenceOfProducts(candidate.c, incumbent.den, incumbent.c, candidate.den);
-					double amplitude = FastMath.hypot(b, c);
+					double norm = Math.fma(b, b, c * c);
+					double size = candidate.size * incumbent.den + incumbent.size * candidate.den;
 
-					if (!(amplitude > Math.abs(a))) {
-						/*
-						 * No proper crossing. A tangential equality has zero angular measure.
-						 */
-						if (a > 0) {
-							spare.emit(candidate, lo, hi);
-							changed = true;
-						} else {
-							spare.emit(incumbent, lo, hi);
-						}
-
+					// On an arc shorter than pi there is at most one stationary
+					// point. If the candidate loses at both ends and the derivative
+					// rules out an interior maximum, no roots need constructing.
+					double margin = 8 * (lo.error + hi.error + REL_ERROR);
+					double bound = margin * size;
+					if (!exhaustive && bound >= Double.MIN_NORMAL && a + b * lo.u + c * lo.v < -bound
+							&& a + b * hi.u + c * hi.v < -bound
+							&& lo.u * hi.v - lo.v * hi.u > margin
+							&& (c * lo.u - b * lo.v < -bound || c * hi.u - b * hi.v > bound)) {
+						spare.emit(incumbent, lo);
 						continue;
 					}
 
-					double phi = FastMath.atan2(c, b);
-					double alpha = FastMath.acos(clamp(-a / amplitude, -1, 1));
-					double begin = positiveAngle(phi - alpha);
-					double end = positiveAngle(phi + alpha);
-
-					if (begin == end) {
-						/*
-						 * Crossing separation below angular precision.
-						 */
-						if (a > 0) {
-							spare.emit(candidate, lo, hi);
-							changed = true;
-						} else {
-							spare.emit(incumbent, lo, hi);
-						}
-
-						continue;
-					}
-
-					if (begin < end) {
-						/*
-						 * Candidate wins [begin, end].
-						 */
-						double u = Math.max(lo, begin);
-						double v = Math.min(hi, end);
-
-						if (v - u <= ANG_EPS) {
-							spare.emit(incumbent, lo, hi);
-							continue;
-						}
-
-						spare.emit(incumbent, lo, u);
-						spare.emit(candidate, u, v);
-						spare.emit(incumbent, v, hi);
-
-						changed = true;
+					// H = b^2 + c^2 - a^2 = D_j D_k Q_jk. Hidden sites
+					// have already been removed, so both crossings are proper.
+					double h;
+					if (w[candidate.id] == sw && (incumbent.id < 0 || w[incumbent.id] == sw)) {
+						h = norm;
+					} else if (incumbent.id >= 0) {
+						int j = candidate.id;
+						int other = incumbent.id;
+						h = candidate.den * incumbent.den * separation(j, other, x[other] - x[j], y[other] - y[j],
+								weightDifference(w[other], w[j]));
 					} else {
-						/*
-						 * Candidate wins [0, end] and [begin, 2pi]. The incumbent wins the intervening
-						 * interval.
-						 */
-						double u = Math.max(lo, end);
-						double v = Math.min(hi, begin);
-
-						if (v - u <= ANG_EPS) {
-							spare.emit(candidate, lo, hi);
-							changed = true;
-							continue;
-						}
-
-						if (u - lo > ANG_EPS || hi - v > ANG_EPS) {
-							changed = true;
-						}
-
-						spare.emit(candidate, lo, u);
-						spare.emit(incumbent, u, v);
-						spare.emit(candidate, v, hi);
+						// Both centres lie strictly inside the working rectangle.
+						double distance = wallDistance(incumbent.id, candidate.id);
+						h = candidate.den * Math.fma(2 * incumbent.den, distance, candidate.den);
 					}
-				}
 
-				if (!changed || spare.size == 0) {
+					// Bound coefficient cancellation relative to the length of (b,c).
+					// Each coefficient has absolute error bounded by a small
+					// multiple of REL_ERROR * size. Each direction component
+					// divides two products by norm, so allow for both products,
+					// the factored square root, and perturbation of the divisor.
+					double error = 64 * REL_ERROR * size / Math.max(Math.abs(b), Math.abs(c));
+					Breakpoint begin, end;
+					if (h >= Double.MIN_NORMAL && norm >= Double.MIN_NORMAL && error < 1e-4) {
+						double inv = 1 / norm;
+						double s = Math.sqrt(h);
+						begin = crossing(candidate, incumbent, 1, differenceOfProducts(c, s, a, b) * inv,
+								differenceOfProducts(-b, s, a, c) * inv, error);
+						end = crossing(candidate, incumbent, -1, differenceOfProducts(-c, s, a, b) * inv,
+								differenceOfProducts(b, s, a, c) * inv, error);
+					} else {
+						ExactCrossing exact = exactCrossing(site, candidate, incumbent);
+						begin = preciseDirection(candidate, incumbent, exact, 1);
+						end = preciseDirection(candidate, incumbent, exact, -1);
+					}
+
+					// On the cut circle the middle interval belongs to the candidate
+					// for begin < end, and to the incumbent for a wrapping arc.
+					boolean wraps = compare(begin, end) > 0;
+					Breakpoint left = wraps ? end : begin;
+					Breakpoint right = wraps ? begin : end;
+					Constraint outside = wraps ? candidate : incumbent;
+					Constraint inside = wraps ? incumbent : candidate;
+					if (compare(right, lo) <= 0 || compare(left, hi) >= 0) {
+						spare.emit(outside, lo);
+						changed |= wraps;
+						continue;
+					}
+					boolean prefix = compare(lo, left) < 0;
+					boolean suffix = compare(right, hi) < 0;
+					if (prefix) {
+						spare.emit(outside, lo);
+					}
+					spare.emit(inside, prefix ? left.copy() : lo);
+					if (suffix) {
+						spare.emit(outside, right.copy());
+					}
+					changed |= !wraps || prefix || suffix;
+				}
+				if (!changed) {
 					return false;
 				}
 
-				spare.start[0] = 0;
 				Buffer tmp = current;
 				current = spare;
 				spare = tmp;
 
 				return true;
+			}
+
+			private Breakpoint preciseDirection(Constraint p, Constraint q, ExactCrossing exact, int branch) {
+				BigDecimal norm = exact.norm();
+				BigDecimal s = exact.discriminant().sqrt(CONSTRUCTION).multiply(BigDecimal.valueOf(branch));
+				double u = exact.c.multiply(s).subtract(exact.a.multiply(exact.b)).divide(norm, CONSTRUCTION).doubleValue();
+				double v = exact.b.multiply(s).add(exact.a.multiply(exact.c)).negate().divide(norm, CONSTRUCTION).doubleValue();
+				return crossing(p, q, branch, u, v, 1e-14);
+			}
+
+			private Breakpoint crossing(Constraint p, Constraint q, int branch, double u, double v, double error) {
+				Breakpoint point = branch > 0 ? beginScratch : endScratch;
+				point.set(p, q, branch, u, v, error);
+				if (u > 0 && Math.abs(v) <= error) {
+					// At the seam the quadratic loses its leading term. Its
+					// remaining finite root has the sign of the linear derivative.
+					QuadraticRoot root = root(point);
+					if (root == null) {
+						return START;
+					}
+					point.key = root.signum() < 0 ? 0 : 4;
+				}
+				return point;
+			}
+
+			private QuadraticRoot root(Breakpoint point) {
+				if (point.root == null) {
+					point.root = exactCrossing(site, point.p, point.q).root(point.branch);
+				}
+				return point.root;
+			}
+
+			private int compare(Breakpoint a, Breakpoint b) {
+				if (a == b) {
+					return 0;
+				}
+				if (a == START || b == END) {
+					return -1;
+				}
+				if (a == END || b == START) {
+					return 1;
+				}
+				double diff = a.key - b.key;
+				if (Math.abs(diff) > 8 * (a.error + b.error)) {
+					return diff < 0 ? -1 : 1;
+				}
+				return root(a).compareTo(root(b));
 			}
 
 			/**
@@ -836,11 +868,9 @@ public class AdditivelyWeightedVoronoi {
 						continue;
 					}
 
-					double angle = current.start[k];
-					double cos = FastMath.cos(angle);
-					double sin = FastMath.sin(angle);
-					double r0 = radialDistance(p, cos, sin);
-					double r1 = radialDistance(q, cos, sin);
+					Breakpoint point = current.start[k];
+					double r0 = upperRadius(p, point);
+					double r1 = upperRadius(q, point);
 
 					/*
 					 * Conservatively choose the larger of two nominally equal breakpoint radii.
@@ -882,9 +912,8 @@ public class AdditivelyWeightedVoronoi {
 					int previous = k == 0 ? size - 1 : index - 1;
 					Constraint p = current.owner[previous];
 					Constraint q = current.owner[index];
-					double angle = current.start[index];
-					Vertex v = resolveVertex(site, p, q, angle);
-					ring[k] = new HalfEdge(site, q.id, v);
+					Vertex v = resolveVertex(site, p, q, current.start[index]);
+					ring[k] = new HalfEdge(site, q.id, v, q.den);
 				}
 
 				for (int k = 0; k < count; k++) {
@@ -899,12 +928,98 @@ public class AdditivelyWeightedVoronoi {
 		// Robust local geometric predicates and vertex construction
 		// -----------------------------------------------------------
 
-		private DD discriminant(int i, int j) {
-			DD dx = DD.valueOf(x[j]).subtract(x[i]);
-			DD dy = DD.valueOf(y[j]).subtract(y[i]);
-			DD dw = DD.valueOf(w[j]).subtract(w[i]).multiply(scale);
+		// Use the original units for all six predicate arguments.
+		private int separationSign(int i, int j) {
+			if (!predicateSafe[i] || !predicateSafe[j]) {
+				return exactSeparation(i, j).signum();
+			}
+			return RobustPredicates.apolloniusSeparation2d(originalX[i], originalY[i], w[i], originalX[j], originalY[j], w[j]);
+		}
 
-			return dx.sqr().add(dy.sqr()).subtract(dw.sqr());
+		// Construction only. The sign has already been established by the visibility pass.
+		private double separation(int i, int j, double dx, double dy, double dw) {
+			dw = Math.abs(dw);
+			double major = Math.max(Math.abs(dx), Math.abs(dy));
+			double minor = Math.min(Math.abs(dx), Math.abs(dy));
+			double q = Math.fma(major - dw, major + dw, minor * minor);
+			// The absolute roundoff is at most a few ulps of major^2.
+			// Limit amplification to 1e4, leaving margin in REL_ERROR.
+			if (q >= Double.MIN_NORMAL && q > 1e-4 * major * major) {
+				return q;
+			}
+			return positiveValue(exactSeparation(i, j));
+		}
+
+		private double positiveValue(BigDecimal q) {
+			double value = q.doubleValue();
+			if (!(value >= Double.MIN_NORMAL) || !Double.isFinite(value)) {
+				throw failure("Unrepresentable squared separation in working units");
+			}
+			return value;
+		}
+
+		private BigDecimal exactWeight(int i, int j) {
+			BigDecimal dw = difference(w[j], w[i]);
+			BigDecimal factor = BigDecimal.valueOf(2).pow(Math.abs(shift));
+			return shift >= 0 ? dw.multiply(factor) : dw.divide(factor);
+		}
+
+		private BigDecimal exactSeparation(int i, int j) {
+			return difference(x[j], x[i]).pow(2).add(difference(y[j], y[i]).pow(2)).subtract(exactWeight(i, j).pow(2));
+		}
+
+		private double wallDistance(int side, int j) {
+			return switch (side) {
+				case RIGHT -> xmax - x[j];
+				case LEFT -> x[j] - xmin;
+				case TOP -> ymax - y[j];
+				case BOTTOM -> y[j] - ymin;
+				default -> throw new IllegalArgumentException();
+			};
+		}
+
+		// Rebuild from input values, including the low bits lost in subtractions.
+		private ExactConstraint exactConstraint(int i, Constraint p) {
+			int j = p.id;
+			if (j >= 0) {
+				return new ExactConstraint(exactWeight(i, j), difference(x[j], x[i]), difference(y[j], y[i]),
+						exactSeparation(i, j).multiply(BigDecimal.valueOf(0.5)));
+			}
+			BigDecimal h = switch (j) {
+				case RIGHT -> difference(xmax, x[i]);
+				case LEFT -> difference(x[i], xmin);
+				case TOP -> difference(ymax, y[i]);
+				case BOTTOM -> difference(y[i], ymin);
+				default -> throw new IllegalArgumentException();
+			};
+			return new ExactConstraint(BigDecimal.ZERO, new BigDecimal(p.b), new BigDecimal(p.c), h);
+		}
+
+		private ExactCrossing exactCrossing(int site, Constraint p, Constraint q) {
+			ExactConstraint first = exactConstraint(site, p);
+			ExactConstraint second = exactConstraint(site, q);
+			return new ExactCrossing(first.a.multiply(second.den).subtract(second.a.multiply(first.den)),
+					first.b.multiply(second.den).subtract(second.b.multiply(first.den)),
+					first.c.multiply(second.den).subtract(second.c.multiply(first.den)));
+		}
+
+		// At an owner change q - p has positive derivative. Evaluate the radial
+		// quotient with a conjugate if the rational and radical parts cancel.
+		private Vertex preciseVertex(int site, Constraint p, Constraint q, int mask) {
+			ExactCrossing cross = exactCrossing(site, q, p);
+			ExactConstraint first = exactConstraint(site, q);
+			BigDecimal h = cross.discriminant();
+			BigDecimal s = h.sqrt(CONSTRUCTION);
+			BigDecimal ux = cross.a.multiply(cross.b).negate();
+			BigDecimal uy = cross.a.multiply(cross.c).negate();
+			BigDecimal rational = first.a.multiply(cross.norm()).add(first.b.multiply(ux)).add(first.c.multiply(uy));
+			BigDecimal radical = first.b.multiply(cross.c).subtract(first.c.multiply(cross.b));
+			BigDecimal denominator = radicalSum(rational, radical, h, s);
+			BigDecimal factor = first.den.divide(denominator, CONSTRUCTION);
+			double px = new BigDecimal(x[site]).add(factor.multiply(radicalSum(ux, cross.c, h, s))).doubleValue();
+			double py = new BigDecimal(y[site]).add(factor.multiply(radicalSum(uy, cross.b.negate(), h, s))).doubleValue();
+			return new Vertex((mask & 1) != 0 ? xmax : (mask & 2) != 0 ? xmin : px,
+					(mask & 4) != 0 ? ymax : (mask & 8) != 0 ? ymin : py, 0, mask);
 		}
 
 		/**
@@ -914,7 +1029,7 @@ public class AdditivelyWeightedVoronoi {
 		 * the initial branch. Two local Newton corrections improve coordinate
 		 * consistency without solving another angular equation.
 		 */
-		private Vertex resolveVertex(int site, Constraint p, Constraint q, double angle) {
+		private Vertex resolveVertex(int site, Constraint p, Constraint q, Breakpoint point) {
 			int mask = clipMask(p.id) | clipMask(q.id);
 
 			/*
@@ -927,8 +1042,12 @@ public class AdditivelyWeightedVoronoi {
 				return new Vertex(px, py, 0, mask);
 			}
 
-			double u = FastMath.cos(angle);
-			double v = FastMath.sin(angle);
+			double u = point.u;
+			double v = point.v;
+			if (p.numerator(u, v) < 1e-5 * p.size || q.numerator(u, v) < 1e-5 * q.size
+					|| p.den < 1e-6 * p.size * p.size || q.den < 1e-6 * q.size * q.size) {
+				return preciseVertex(site, p, q, mask);
+			}
 			double r0 = radialDistance(p, u, v);
 			double r1 = radialDistance(q, u, v);
 			double r = Math.min(r0, r1);
@@ -1120,11 +1239,10 @@ public class AdditivelyWeightedVoronoi {
 
 			HalfEdge[] as = new HalfEdge[na];
 			HalfEdge[] bs = new HalfEdge[nb];
-			double dx = x[b] - x[a];
-			double dy = y[b] - y[a];
-			double d = FastMath.hypot(dx, dy);
-			double nx = -dy / d;
-			double ny = dx / d;
+			Comparator<HalfEdge> order = (h, k) -> {
+				int lower = transverse(a, b, h.lower, k.lower);
+				return lower != 0 ? lower : transverse(a, b, h.upper, k.upper);
+			};
 			int ia = 0;
 			int ib = 0;
 
@@ -1132,13 +1250,9 @@ public class AdditivelyWeightedVoronoi {
 				Vertex p = h.start;
 				Vertex q = h.next.start;
 
-				/*
-				 * Midpoint of the interval in the monotonic transverse parameter, not an
-				 * angular midpoint.
-				 */
-				double s0 = projection(p.x - x[a], p.y - y[a], nx, ny);
-				double s1 = projection(q.x - x[a], q.y - y[a], nx, ny);
-				h.order = 0.5 * s0 + 0.5 * s1;
+				boolean forward = transverse(a, b, p, q) <= 0;
+				h.lower = forward ? p : q;
+				h.upper = forward ? q : p;
 
 				if (h.site == a) {
 					as[ia++] = h;
@@ -1147,12 +1261,27 @@ public class AdditivelyWeightedVoronoi {
 				}
 			}
 
-			Arrays.sort(as, EDGE_ORDER);
-			Arrays.sort(bs, EDGE_ORDER);
+			Arrays.sort(as, order);
+			Arrays.sort(bs, order);
+			for (int k = 1; k < na; k++) {
+				if (order.compare(as[k - 1], as[k]) == 0 || order.compare(bs[k - 1], bs[k]) == 0) {
+					defect(a, b, "Indistinguishable transverse intervals");
+					return;
+				}
+			}
 
 			for (int k = 0; k < na; k++) {
 				pair(as[k], bs[k]);
 			}
+		}
+
+		private int transverse(int a, int b, Vertex p, Vertex q) {
+			if (safeExponent(x[a]) && safeExponent(y[a]) && safeExponent(x[b]) && safeExponent(y[b])
+					&& safeExponent(p.x) && safeExponent(p.y) && safeExponent(q.x) && safeExponent(q.y)) {
+				return -RobustPredicates.parallel2d(x[a], y[a], x[b], y[b], p.x, p.y, q.x, q.y);
+			}
+			return difference(x[b], x[a]).multiply(difference(p.y, q.y))
+					.compareTo(difference(y[b], y[a]).multiply(difference(p.x, q.x)));
 		}
 
 		private void pair(HalfEdge a, HalfEdge b) {
@@ -1313,7 +1442,7 @@ public class AdditivelyWeightedVoronoi {
 					 * remain representable.
 					 */
 					boolean forceInterior = cells[h.site].length == 2 || cells[h.other].length == 2;
-					line = new Hyperbola(h.site, h.other).flatten(p, q, forceInterior);
+					line = new Hyperbola(h.site, h.other, h.den).flatten(p, q, forceInterior);
 				}
 
 				h.line = line;
@@ -1378,7 +1507,7 @@ public class AdditivelyWeightedVoronoi {
 			final double fy;
 			final double vertexOffset;
 
-			Hyperbola(int i, int j) {
+			Hyperbola(int i, int j, double den) {
 				this.i = i;
 				this.j = j;
 				double dx = x[j] - x[i];
@@ -1393,13 +1522,7 @@ public class AdditivelyWeightedVoronoi {
 				C = 0.5 * d;
 				absA = Math.abs(A);
 				sign = Math.copySign(1.0, A);
-				double b2;
-
-				if (Math.abs(d - Math.abs(dw)) <= 16 * Math.ulp(Math.max(d, Math.abs(dw)))) {
-					b2 = 0.25 * discriminant(i, j).doubleValue();
-				} else {
-					b2 = (C - absA) * (C + absA);
-				}
+				double b2 = 0.5 * den;
 
 				if (!(b2 > 0) || !Double.isFinite(b2)) {
 					throw failure("Invalid hyperbola for sites " + i + ", " + j);
@@ -1698,6 +1821,7 @@ public class AdditivelyWeightedVoronoi {
 		final double b;
 		final double c;
 		final double den;
+		final double size;
 
 		Constraint(int id, double a, double b, double c, double den) {
 			this.id = id;
@@ -1705,6 +1829,7 @@ public class AdditivelyWeightedVoronoi {
 			this.b = b;
 			this.c = c;
 			this.den = den;
+			size = Math.max(Math.abs(a), Math.max(Math.abs(b), Math.abs(c)));
 		}
 
 		double numerator(double cos, double sin) {
@@ -1712,49 +1837,92 @@ public class AdditivelyWeightedVoronoi {
 		}
 	}
 
-	/**
-	 * Piecewise-constant owner function over [0, 2pi].
-	 */
+	private record ExactConstraint(BigDecimal a, BigDecimal b, BigDecimal c, BigDecimal den) {
+	}
+
+	private record ExactCrossing(BigDecimal a, BigDecimal b, BigDecimal c) {
+		BigDecimal norm() {
+			return b.pow(2).add(c.pow(2));
+		}
+
+		BigDecimal discriminant() {
+			return norm().subtract(a.pow(2));
+		}
+
+		// t = tan((theta - pi)/2) increases from -infinity to +infinity.
+		// The sign of the derivative identifies the branch, even for a linear root.
+		QuadraticRoot root(int branch) {
+			BigDecimal leading = a.add(b);
+			if (leading.signum() == 0 && branch != -c.signum()) {
+				return null; // positive x seam
+			}
+			return new QuadraticRoot(leading, c.negate(), a.subtract(b), branch);
+		}
+	}
+
+	private static final Breakpoint START = new Breakpoint(null, null, 0, 1, 0, 0);
+	private static final Breakpoint END = new Breakpoint(null, null, 0, 1, 0, 0);
+
+	private static final class Breakpoint {
+		Constraint p, q;
+		int branch;
+		double u, v, error;
+		double key;
+		QuadraticRoot root;
+
+		Breakpoint() {
+		}
+
+		Breakpoint(Constraint p, Constraint q, int branch, double u, double v, double error) {
+			set(p, q, branch, u, v, error);
+		}
+
+		Breakpoint copy() {
+			Breakpoint copy = new Breakpoint(p, q, branch, u, v, error);
+			copy.key = key;
+			copy.root = root;
+			return copy;
+		}
+
+		void set(Constraint p, Constraint q, int branch, double u, double v, double error) {
+			root = null;
+			this.p = p;
+			this.q = q;
+			this.branch = branch;
+			this.u = u;
+			this.v = v;
+			this.error = error;
+			// Monotone along the four sides of the L1 unit circle.
+			double x = u / (Math.abs(u) + Math.abs(v));
+			key = v >= 0 ? 1 - x : 3 + x;
+		}
+	}
+
 	private static final class Buffer {
 		Constraint[] owner;
-		double[] start;
+		Breakpoint[] start;
 		int size;
 
 		Buffer(int capacity) {
 			owner = new Constraint[capacity];
-			start = new double[capacity];
+			start = new Breakpoint[capacity];
 		}
 
 		void clear() {
-			/*
-			 * The arrays are reused by the worker. References are overwritten on subsequent
-			 * insertions.
-			 */
 			size = 0;
 		}
 
-		void add(Constraint constraint, double angle) {
-			if (size == owner.length) {
-				int capacity = size << 1;
-				owner = Arrays.copyOf(owner, capacity);
-				start = Arrays.copyOf(start, capacity);
-			}
-
-			owner[size] = constraint;
-			start[size] = angle;
-			size++;
-		}
-
-		void emit(Constraint constraint, double lo, double hi) {
-			if (!(hi - lo > ANG_EPS)) {
-				return;
-			}
-
+		// The caller emits only strictly positive intervals in circular order.
+		void emit(Constraint constraint, Breakpoint point) {
 			if (size > 0 && owner[size - 1] == constraint) {
 				return;
 			}
-
-			add(constraint, size == 0 ? 0 : lo);
+			if (size == owner.length) {
+				owner = Arrays.copyOf(owner, size << 1);
+				start = Arrays.copyOf(start, size << 1);
+			}
+			owner[size] = constraint;
+			start[size++] = point;
 		}
 	}
 
@@ -1800,6 +1968,7 @@ public class AdditivelyWeightedVoronoi {
 	private static final class HalfEdge {
 		final int site;
 		final int other;
+		final double den;
 		Vertex start;
 		HalfEdge next;
 		HalfEdge twin;
@@ -1808,18 +1977,18 @@ public class AdditivelyWeightedVoronoi {
 		 * Temporary linked-list and sorting fields used during stitching.
 		 */
 		HalfEdge link;
-		double order;
+		Vertex lower;
+		Vertex upper;
 		Coordinate[] line;
 		boolean reverse;
 
-		HalfEdge(int site, int other, Vertex start) {
+		HalfEdge(int site, int other, Vertex start, double den) {
+			this.den = den;
 			this.site = site;
 			this.other = other;
 			this.start = start;
 		}
 	}
-
-	private static final Comparator<HalfEdge> EDGE_ORDER = Comparator.comparingDouble(h -> h.order);
 
 	private static final class Node {
 		int lo;
@@ -1846,18 +2015,35 @@ public class AdditivelyWeightedVoronoi {
 	// Numerical and miscellaneous helpers
 	// ---------------------------------------------------------------
 
+	// Every nonzero input in this range is a multiple of 2^-502.
+	// Degree-two expansion products and their residuals stay representable.
+	private static boolean safeExponent(double x) {
+		return x == 0 || Math.abs(Math.getExponent(x)) <= 450;
+	}
+
+	private static BigDecimal difference(double a, double b) {
+		return new BigDecimal(a).subtract(new BigDecimal(b));
+	}
+
+	private static BigDecimal radicalSum(BigDecimal a, BigDecimal b, BigDecimal h, BigDecimal sqrt) {
+		BigDecimal term = b.multiply(sqrt);
+		if (a.signum() * b.signum() < 0) {
+			return a.pow(2).subtract(b.pow(2).multiply(h)).divide(a.subtract(term), CONSTRUCTION);
+		}
+		return a.add(term);
+	}
+
+	private static double upperRadius(Constraint c, Breakpoint point) {
+		// Bound the effect of both direction components and numerator roundoff.
+		// A nonpositive lower bound disables pruning for this envelope.
+		double lower = c.numerator(point.u, point.v) - c.size * (4 * point.error + 1e-14);
+		return lower > 0 ? Math.nextUp(c.den * (1 + 2 * REL_ERROR) / lower) : Double.POSITIVE_INFINITY;
+	}
+
 	private static double radialDistance(Constraint c, double cos, double sin) {
 		double numerator = c.numerator(cos, sin);
 
 		return numerator > 0 ? c.den / numerator : Double.POSITIVE_INFINITY;
-	}
-
-	private static double conservativeRadius(double r) {
-		if (!Double.isFinite(r)) {
-			return Double.POSITIVE_INFINITY;
-		}
-
-		return Math.nextUp(r * (1 + 1e-12));
 	}
 
 	/**
@@ -1893,25 +2079,6 @@ public class AdditivelyWeightedVoronoi {
 		int union = a | b;
 
 		return (union & 3) != 3 && (union & 12) != 12;
-	}
-
-	/**
-	 * Used only for atan2 +/- acos results, which already lie within [-2pi, 2pi].
-	 */
-	private static double positiveAngle(double angle) {
-		if (angle < 0) {
-			angle += TWO_PI;
-		}
-
-		if (angle >= TWO_PI) {
-			angle -= TWO_PI;
-		}
-
-		return angle;
-	}
-
-	private static double clamp(double v, double lo, double hi) {
-		return Math.max(lo, Math.min(hi, v));
 	}
 
 	private static double maxAbs(Envelope e) {
