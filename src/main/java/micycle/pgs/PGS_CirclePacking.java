@@ -482,7 +482,7 @@ public final class PGS_CirclePacking {
 	 * @return A list of PVectors, each representing one circle: (.x, .y) represent
 	 *         the center point and .z represents radius.
 	 * @since 1.3.0
-	 * @see #repulsionPack(PShape, List)
+	 * @see #repulsionPack(PShape, Collection)
 	 */
 	public static List<PVector> repulsionPack(PShape shape, double radiusMin, double radiusMax, long seed) {
 		final double rMinA = Math.max(1f, Math.min(radiusMin, radiusMax)); // actual min
@@ -535,7 +535,7 @@ public final class PGS_CirclePacking {
 	 * @since 1.3.0
 	 * @see #repulsionPack(PShape, double, double, long)
 	 */
-	public static List<PVector> repulsionPack(PShape shape, List<PVector> circles) {
+	public static List<PVector> repulsionPack(PShape shape, Collection<PVector> circles) {
 		final Geometry g = fromPShape(shape);
 		final Envelope e = g.getEnvelopeInternal();
 

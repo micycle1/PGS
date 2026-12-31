@@ -2,6 +2,7 @@ package micycle.pgs.commons;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -43,15 +44,14 @@ public class FastOverlapRegions {
 		this(PolygonExtracter.getPolygons(geometry), geometry.getFactory());
 	}
 
-	public FastOverlapRegions(List<Geometry> geometries, GeometryFactory factory) {
+	public FastOverlapRegions(Collection<Geometry> geometries, GeometryFactory factory) {
 		// build STRtree of valid input geometries
 		spatialIndex = new HPRtreeX<IndexedGeom>();
 		indexedGeoms = new ArrayList<>(geometries.size());
 		this.factory = factory;
 
 		int k = 0;
-		for (int i = 0; i < geometries.size(); i++) {
-			Geometry g = geometries.get(i);
+		for (Geometry g : geometries) {
 			if (g == null || g.isEmpty() || g.getDimension() < 2 || !(g instanceof Polygonal)) {
 				continue;
 			}

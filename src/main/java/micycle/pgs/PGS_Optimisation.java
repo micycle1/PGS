@@ -802,7 +802,7 @@ public final class PGS_Optimisation {
 
 	/**
 	 * Various packing heuristics for
-	 * {@link micycle.pgs.PGS_Optimisation#rectPack(List, int, int, RectPackHeuristic)
+	 * {@link micycle.pgs.PGS_Optimisation#rectPack(Collection, int, int, RectPackHeuristic)
 	 * rectpack()}.
 	 */
 	public enum RectPackHeuristic {
@@ -855,7 +855,7 @@ public final class PGS_Optimisation {
 	 *         corresponding to a bin; the child shapes of each bin are rectangles.
 	 *         Bins are positioned at (0, 0).
 	 */
-	public static PShape rectPack(List<PVector> rectangles, int binWidth, int binHeight, RectPackHeuristic heuristic) {
+	public static PShape rectPack(Collection<PVector> rectangles, int binWidth, int binHeight, RectPackHeuristic heuristic) {
 		RBPSolution packer = new RBPSolution(binWidth, binHeight);
 		List<Rect> rects = rectangles.stream().map(p -> Rect.of(Math.round(p.x), Math.round(p.y))).collect(Collectors.toList());
 

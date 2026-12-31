@@ -34,6 +34,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.jgrapht.Graph;
 import org.jgrapht.alg.drawing.IndexedFRLayoutAlgorithm2D;
 import org.jgrapht.alg.drawing.LayoutAlgorithm2D;
 import org.jgrapht.alg.drawing.model.Box2D;
@@ -1141,7 +1142,7 @@ public final class PGS_Conversion {
 	 * @return a PShape representing the polygonized graph.
 	 * @since 1.4.0
 	 */
-	public static PShape fromGraph(SimpleGraph<PVector, PEdge> graph) {
+	public static PShape fromGraph(Graph<PVector, PEdge> graph) {
 		final Polygonizer polygonizer = new Polygonizer();
 		var edges = graph.edgeSet().stream().map(e -> PGS.createLineString(e.a, e.b)).toList();
 		polygonizer.add(edges);
@@ -1174,7 +1175,7 @@ public final class PGS_Conversion {
 	 *         (POINTS)
 	 * @since 1.3.0
 	 */
-	public static <V, E> PShape fromGraph(SimpleGraph<V, E> graph, double normalizationFactor, double boundsX, double boundsY) {
+	public static <V, E> PShape fromGraph(Graph<V, E> graph, double normalizationFactor, double boundsX, double boundsY) {
 		normalizationFactor = Math.min(Math.max(normalizationFactor, 0.001), 1);
 		LayoutAlgorithm2D<V, E> layout;
 		layout = new IndexedFRLayoutAlgorithm2D<>(50, 0.7, normalizationFactor, new XoRoShiRo128PlusRandom(1337));

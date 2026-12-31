@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `chladni()` to `PGS_Contour`. Generates Chladni figures (cymatic patterns), the nodal lines of a vibrating square plate, from two wave modes.
 
 ### Changes
+* Many methods now accept broader parameter types, such as `Collection` in place of `List`, and `Graph` in place of `SimpleGraph`.
 * Reimplemented `PGS_CirclePacking.frontChainPack()` to pack circles directly within the shape boundary, rather than packing the bounding envelope and filtering.
 * Reimplemented `PGS_Voronoi.additivelyWeightedVoronoi()`. About 10x faster than before. The `forceConforming` argument has been removed, as it's no longer necessary.
 * Reimplemented `PGS_Morphology.minkSum()` and `minkDifference()`. Both methods are 2–200x faster on concave inputs.

@@ -83,7 +83,7 @@ public final class PGS_PointSet {
 	 *                          included point is not included in the output
 	 * @return the points remaining after pruning
 	 */
-	public static List<PVector> prunePointsWithinDistance(List<PVector> points, double distanceTolerance) {
+	public static List<PVector> prunePointsWithinDistance(Collection<PVector> points, double distanceTolerance) {
 		var tree = PGS.makeKdtree(null);
 		final List<PVector> newPoints = new ArrayList<>();
 		for (PVector p : points) {
@@ -1285,7 +1285,7 @@ public final class PGS_PointSet {
 	 *         with a random weight assigned to its z-coordinate
 	 * @since 2.0
 	 */
-	public static List<PVector> applyRandomWeights(List<PVector> points, double minWeight, double maxWeight) {
+	public static List<PVector> applyRandomWeights(Collection<PVector> points, double minWeight, double maxWeight) {
 		return applyRandomWeights(points, minWeight, maxWeight, System.nanoTime());
 	}
 
@@ -1306,7 +1306,7 @@ public final class PGS_PointSet {
 	 *         with a random weight assigned to its z-coordinate
 	 * @since 2.0
 	 */
-	public static List<PVector> applyRandomWeights(List<PVector> points, final double minWeight, final double maxWeight, final long seed) {
+	public static List<PVector> applyRandomWeights(Collection<PVector> points, final double minWeight, final double maxWeight, final long seed) {
 		final SplittableRandom random = new SplittableRandom(seed);
 		return points.stream().map(p -> {
 			p = p.copy();

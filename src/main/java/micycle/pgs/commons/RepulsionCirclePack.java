@@ -1,6 +1,7 @@
 package micycle.pgs.commons;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -70,7 +71,7 @@ public class RepulsionCirclePack {
 	 * @param ymax
 	 * @param wrap
 	 */
-	public RepulsionCirclePack(List<PVector> xyr, double xmin, double xmax, double ymin, double ymax, final boolean wrap) {
+	public RepulsionCirclePack(Collection<PVector> xyr, double xmin, double xmax, double ymin, double ymax, final boolean wrap) {
 		this.circles = xyr.stream().map(PVector::copy).collect(Collectors.toList());
 		this.xmin = (float) xmin;
 		this.xmax = (float) xmax;

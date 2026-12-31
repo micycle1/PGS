@@ -49,7 +49,7 @@ public final class AreaOptimalPolygonizer {
 	/**
 	 * Polygonizes the supplied points, applying triangle-swap local search.
 	 */
-	public static Polygon polygonize(List<Coordinate> inputPoints, AreaObjective objective) {
+	public static Polygon polygonize(Collection<Coordinate> inputPoints, AreaObjective objective) {
 		return polygonize(inputPoints, null, objective, true, new GeometryFactory());
 	}
 

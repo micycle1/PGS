@@ -1,6 +1,7 @@
 package micycle.pgs.commons;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 
 import org.locationtech.jts.geom.Coordinate;
@@ -154,7 +155,7 @@ public class LargestEmptyCircles {
 	 *                                  or if a seed circle has a non-finite
 	 *                                  center or negative radius
 	 */
-	public LargestEmptyCircles(Geometry boundary, Geometry obstacles, List<Coordinate> existingCircles, double tolerance) {
+	public LargestEmptyCircles(Geometry boundary, Geometry obstacles, Collection<Coordinate> existingCircles, double tolerance) {
 		if (boundary == null || boundary.isEmpty()) {
 			throw new IllegalArgumentException("Boundary geometry is null or empty.");
 		}

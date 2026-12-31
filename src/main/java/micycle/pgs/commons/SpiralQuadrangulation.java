@@ -1,6 +1,7 @@
 package micycle.pgs.commons;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
 
@@ -41,7 +42,7 @@ public class SpiralQuadrangulation {
 	 * 
 	 * @param points no duplicates
 	 */
-	public SpiralQuadrangulation(List<PVector> points) {
+	public SpiralQuadrangulation(Collection<PVector> points) {
 		vertices = new ArrayList<>(points);
 		spiral = new ArrayList<>();
 		closedChain = new ArrayList<>();

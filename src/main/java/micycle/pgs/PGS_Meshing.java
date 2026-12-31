@@ -458,7 +458,7 @@ public class PGS_Meshing {
 	 * @return a GROUP PShape where each child shape is a single face
 	 * @since 1.2.0
 	 */
-	public static PShape spiralQuadrangulation(List<PVector> points) {
+	public static PShape spiralQuadrangulation(Collection<PVector> points) {
 		SpiralQuadrangulation sq = new SpiralQuadrangulation(points);
 		return PGS.polygonizeNodedEdges(sq.getQuadrangulationEdges());
 	}

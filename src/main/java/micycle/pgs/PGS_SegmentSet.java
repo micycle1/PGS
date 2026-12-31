@@ -785,7 +785,7 @@ public class PGS_SegmentSet {
 		return lines;
 	}
 
-	public static Map<PEdge, Integer> toBag(List<PEdge> edges) {
+	public static Map<PEdge, Integer> toBag(Collection<PEdge> edges) {
 		Map<PEdge, Integer> edgeBag = new HashMap<>(edges.size());
 		for (PEdge edge : edges) {
 			edgeBag.put(edge, edgeBag.getOrDefault(edge, 0) + 1);
@@ -899,7 +899,7 @@ public class PGS_SegmentSet {
 	 * @return A new List of PEdges representing the stretched edges.
 	 * @since 1.4.0
 	 */
-	public static List<PEdge> stretch(List<PEdge> segments, double factor) {
+	public static List<PEdge> stretch(Collection<PEdge> segments, double factor) {
 		List<PEdge> stretchedEdges = new ArrayList<>(segments.size());
 
 		for (PEdge edge : segments) {
@@ -920,7 +920,7 @@ public class PGS_SegmentSet {
 	 * @param minLength the minimum segment length to keep
 	 * @return a filtered copy of input collection
 	 */
-	public static List<PEdge> filterByMinLength(List<PEdge> segments, double minLength) {
+	public static List<PEdge> filterByMinLength(Collection<PEdge> segments, double minLength) {
 		return segments.stream().filter(s -> s.length() >= minLength).collect(Collectors.toList());
 	}
 
@@ -935,7 +935,7 @@ public class PGS_SegmentSet {
 	 * @param fraction fraction of mean length to keep segments
 	 * @return a filtered copy of input collection
 	 */
-	public static List<PEdge> filterByAverageLength(List<PEdge> segments, double fraction) {
+	public static List<PEdge> filterByAverageLength(Collection<PEdge> segments, double fraction) {
 		final double lenAvg = segments.stream().mapToDouble(PEdge::length).average().orElse(0);
 		return segments.stream().filter(e -> e.length() > fraction * lenAvg && e.length() < 1 / fraction * lenAvg).collect(Collectors.toList());
 	}
@@ -949,7 +949,7 @@ public class PGS_SegmentSet {
 	 * @return a filtered copy of the input where axis-aligned segments have been
 	 *         removed
 	 */
-	public static List<PEdge> filterAxisAligned(List<PEdge> segments, double angleDelta) {
+	public static List<PEdge> filterAxisAligned(Collection<PEdge> segments, double angleDelta) {
 		List<PEdge> filtered = new ArrayList<>(segments);
 		filtered.removeIf(s -> {
 			double angle = Math.abs(FastAtan2.atan2(s.b.y - s.a.y, s.b.x - s.a.x)) % (Math.PI / 2);
@@ -976,7 +976,7 @@ public class PGS_SegmentSet {
 	 *         is at least {@code distance} apart.
 	 * @since 2.1
 	 */
-	public static List<PEdge> filterNear(List<PEdge> segments, double distance) {
+	public static List<PEdge> filterNear(Collection<PEdge> segments, double distance) {
 		List<PEdge> filtered = new ArrayList<>();
 		for (PEdge seg : segments) {
 			boolean tooClose = false;
@@ -1003,7 +1003,7 @@ public class PGS_SegmentSet {
 	 * @return a list of interior segments contained within the shape
 	 * @since 1.4.0
 	 */
-	public static List<PEdge> getPolygonInteriorSegments(List<PEdge> segments, PShape shape) {
+	public static List<PEdge> getPolygonInteriorSegments(Collection<PEdge> segments, PShape shape) {
 		Geometry g = PGS_Conversion.fromPShape(shape);
 		final Collection<?> segmentStrings = SegmentStringUtil.extractBasicSegmentStrings(g);
 		final SegmentSetMutualIntersector mci = new MCIndexSegmentSetMutualIntersector(segmentStrings);
