@@ -61,4 +61,51 @@ class PGS_SegmentSetTests {
 
 	}
 
+	@Test
+	void testInteriorSegmentsConcave() {
+		// U shape, with a notch spanning x=[10,20], y=[0,20]
+		PShape u = PGS_Conversion.fromPVector(new PVector(0, 0), new PVector(10, 0), new PVector(10, 20), new PVector(20, 20), new PVector(20, 0),
+				new PVector(30, 0), new PVector(30, 30), new PVector(0, 30), new PVector(0, 0));
+
+		PEdge inArm = new PEdge(2, 2, 8, 15);
+		PEdge inBase = new PEdge(2, 25, 28, 25);
+		PEdge acrossNotch = new PEdge(5, 10, 25, 10); // both endpoints inside, crosses the notch
+		PEdge notchMouth = new PEdge(10, 0, 20, 0); // joins two vertices, but lies outside
+		PEdge exiting = new PEdge(5, 5, 15, 5);
+		PEdge outside = new PEdge(12, 5, 18, 5);
+		PEdge farOutside = new PEdge(100, 100, 110, 110);
+		PEdge throughVertices = new PEdge(5, 20, 25, 20); // runs along the notch base
+		PEdge alongBoundary = new PEdge(0, 5, 0, 25);
+
+		List<PEdge> segments = List.of(inArm, acrossNotch, inBase, notchMouth, exiting, outside, farOutside, throughVertices, alongBoundary);
+		assertEquals(List.of(inArm, inBase, throughVertices, alongBoundary), PGS_SegmentSet.getPolygonInteriorSegments(segments, u));
+	}
+
+	@Test
+	void testInteriorSegmentsHole() {
+		List<PVector> shell = new ArrayList<>(List.of(new PVector(0, 0), new PVector(30, 0), new PVector(30, 30), new PVector(0, 30), new PVector(0, 0)));
+		List<PVector> hole = new ArrayList<>(List.of(new PVector(10, 10), new PVector(20, 10), new PVector(20, 20), new PVector(10, 20), new PVector(10, 10)));
+		PShape shape = PGS_Conversion.fromContours(shell, List.of(hole));
+
+		PEdge beside = new PEdge(5, 5, 25, 5);
+		PEdge acrossHole = new PEdge(5, 15, 25, 15);
+		PEdge inHole = new PEdge(12, 15, 18, 15);
+
+		assertEquals(List.of(beside), PGS_SegmentSet.getPolygonInteriorSegments(List.of(beside, acrossHole, inHole), shape));
+	}
+
+	@Test
+	void testInteriorSegmentsGroup() {
+		PShape left = PGS_Conversion.fromPVector(new PVector(0, 0), new PVector(10, 0), new PVector(10, 10), new PVector(0, 10), new PVector(0, 0));
+		PShape middle = PGS_Conversion.fromPVector(new PVector(10, 0), new PVector(20, 0), new PVector(20, 10), new PVector(10, 10), new PVector(10, 0));
+		PShape right = PGS_Conversion.fromPVector(new PVector(30, 0), new PVector(40, 0), new PVector(40, 10), new PVector(30, 10), new PVector(30, 0));
+		PShape group = PGS_Conversion.flatten(left, middle, right);
+
+		PEdge inOne = new PEdge(2, 2, 8, 8);
+		PEdge acrossSharedEdge = new PEdge(5, 5, 15, 5);
+		PEdge acrossGap = new PEdge(15, 5, 35, 5);
+
+		assertEquals(List.of(inOne, acrossSharedEdge), PGS_SegmentSet.getPolygonInteriorSegments(List.of(inOne, acrossSharedEdge, acrossGap), group));
+	}
+
 }

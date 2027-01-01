@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `reconstructShape()` to `PGS_Hull`. Reconstructs a shape from points that either trace its outline or fill its interior. Has no parameters to tune; the output may have holes and multiple parts.
 * `createHobbyNetwork()` to `PGS_Construction`. Generalises Hobby curves from paths to trees (such as minimum spanning trees) and other networks, replacing each edge with a smooth curve.
 * `venation()` to `PGS_Contour`. Fills a shape with branching, leaf-like veins that grow from given roots, or from the vertices of the shape.
+* `hotFaces()` to `PGS_Meshing`. Generates well-shaped, mostly hexagonal polygon meshes from a shape, a point set or an existing triangulation, based on *Hodge-Optimized Triangulations*.
 * `chladni()` to `PGS_Contour`. Generates Chladni figures (cymatic patterns), the nodal lines of a vibrating square plate, from two wave modes.
 
 ### Changes

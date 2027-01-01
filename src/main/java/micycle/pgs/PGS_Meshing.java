@@ -48,6 +48,7 @@ import micycle.pgs.PGS_Conversion.PShapeData;
 import micycle.pgs.color.Colors;
 import micycle.pgs.commons.AreaMerge;
 import micycle.pgs.commons.EdgePrunedFaces;
+import micycle.pgs.commons.HodgeOptimizedTriangulation;
 import micycle.pgs.commons.IncrementalTinDual;
 import micycle.pgs.commons.PEdge;
 import micycle.pgs.commons.PMesh;
@@ -201,14 +202,148 @@ public class PGS_Meshing {
 	 * @param triangulation a triangulation mesh
 	 * @return a GROUP PShape where each child shape is a single face
 	 * @since 1.2.0
+	 * @see #hotFaces(IIncrementalTin, int)
 	 */
 	public static PShape dualFaces(final IIncrementalTin triangulation) {
-		// TODO SEE HOT: Hodge-Optimized Triangulations - use voronoi dual / HOT
 		final IncrementalTinDual dual = new IncrementalTinDual(triangulation);
 		final PShape dualMesh = dual.getMesh();
 		PGS_Conversion.setAllFillColor(dualMesh, Colors.WHITE);
 		PGS_Conversion.setAllStrokeColor(dualMesh, Colors.PINK, 2);
 		return dualMesh;
+	}
+
+	/**
+	 * Generates a mesh of polygonal faces that are the optimised dual of the given
+	 * triangulation, using <i>Hodge-Optimized Triangulations</i> (HOT), with up to
+	 * 30 optimisation iterations.
+	 * <p>
+	 * Unlike those of {@link #dualFaces(IIncrementalTin) dualFaces()} (which joins
+	 * triangle centroids), the faces cover the whole triangulation, right up to its
+	 * perimeter, and their edges are perpendicular to the triangulation edges they
+	 * cross.
+	 * 
+	 * @param triangulation a triangulation mesh
+	 * @return a GROUP PShape where each child shape is a single face
+	 * @since 2.3
+	 * @see #hotFaces(IIncrementalTin, int)
+	 */
+	public static PShape hotFaces(final IIncrementalTin triangulation) {
+		return hotFaces(triangulation, 30);
+	}
+
+	/**
+	 * Generates a mesh of polygonal faces that are the optimised dual of the given
+	 * triangulation, using <i>Hodge-Optimized Triangulations</i> (HOT).
+	 * <p>
+	 * Unlike those of {@link #dualFaces(IIncrementalTin) dualFaces()} (which joins
+	 * triangle centroids), the faces cover the whole triangulation, right up to its
+	 * perimeter, and their edges are perpendicular to the triangulation edges they
+	 * cross.
+	 * <p>
+	 * Each vertex of the triangulation is given a weight, and has one face (its
+	 * cell in the {@link PGS_Voronoi#powerDiagram(Collection) power diagram}). The
+	 * weights are optimised to draw each face vertex towards the centre of its
+	 * triangle, which lengthens the very short edges that Voronoi cells often have.
+	 * <p>
+	 * The positions and connectivity of the triangulation are preserved (though
+	 * line constraints in its interior may be crossed by faces), so the regularity
+	 * of the faces is limited by that of the triangulation. To have vertices move
+	 * too, use {@link #hotFaces(Collection, int)} or
+	 * {@link #hotFaces(PShape, int, int)}.
+	 * 
+	 * @param triangulation a triangulation mesh. It is not modified
+	 * @param iterations    maximum number of optimisation iterations. Typically
+	 *                      10-50; 0 gives the ordinary Voronoi dual
+	 * @return a GROUP PShape where each child shape is a single face
+	 * @since 2.3
+	 * @see #dualFaces(IIncrementalTin)
+	 */
+	public static PShape hotFaces(final IIncrementalTin triangulation, final int iterations) {
+		return styleFaces(HodgeOptimizedTriangulation.fromTin(triangulation, iterations));
+	}
+
+	/**
+	 * Generates a mesh of well-shaped polygonal faces from a collection of points,
+	 * using a barrier-based variant of <i>Hodge-Optimized Triangulations</i> (HOT).
+	 * <p>
+	 * The points are first spread out a little, then their positions and weights are
+	 * optimised together. The resulting faces are mostly hexagon-like with few short
+	 * edges, and cover the convex hull of the original points. Faces are smaller
+	 * where the points were denser, though less so than originally. Points at sharp
+	 * corners of the hull do not move, while others on (or very near to) the hull
+	 * slide along it.
+	 * <p>
+	 * Unlike {@link #dualFaces(IIncrementalTin) dualFaces()}, which takes a fixed
+	 * triangulation, points may move, which gives much more regular faces.
+	 * 
+	 * @param points     initial points; one per face. They are not modified
+	 * @param iterations maximum number of optimisation iterations. Typically 10-50
+	 * @return a GROUP PShape where each child shape is a single face
+	 * @since 2.3
+	 * @see #hotFaces(PShape, int, int)
+	 */
+	public static PShape hotFaces(final Collection<PVector> points, final int iterations) {
+		return styleFaces(HodgeOptimizedTriangulation.fromPoints(points, iterations));
+	}
+
+	/**
+	 * Fills a shape with a mesh of well-shaped polygonal faces, using a
+	 * barrier-based variant of <i>Hodge-Optimized Triangulations</i> (HOT).
+	 * <p>
+	 * The faces are mostly hexagons, of similar size and with few short edges.
+	 * Those along the boundary of the shape are cut in half by it, and are centred
+	 * on it.
+	 * <p>
+	 * Compared to triangulating the shape and using
+	 * {@link #dualFaces(IIncrementalTin) dualFaces()}, the faces are much more
+	 * regular, and fill the shape right up to its boundary.
+	 * 
+	 * @param shape      a polygonal shape; it may have holes
+	 * @param nPoints    number of points to generate, each of which has a face. The
+	 *                   number of faces may differ slightly: sharp corners of the
+	 *                   shape always have a point, and faces may be split where the
+	 *                   shape is narrow
+	 * @param iterations maximum number of optimisation iterations. Typically 10-50
+	 * @return a GROUP PShape where each child shape is a single face
+	 * @since 2.3
+	 * @see #hotFaces(PShape, int, int, long)
+	 */
+	public static PShape hotFaces(final PShape shape, final int nPoints, final int iterations) {
+		return hotFaces(shape, nPoints, iterations, System.nanoTime());
+	}
+
+	/**
+	 * Fills a shape with a mesh of well-shaped polygonal faces, using a
+	 * barrier-based variant of <i>Hodge-Optimized Triangulations</i> (HOT), with a
+	 * given random seed.
+	 * <p>
+	 * The faces are mostly hexagons, of similar size and with few short edges.
+	 * Those along the boundary of the shape are cut in half by it, and are centred
+	 * on it.
+	 * <p>
+	 * Compared to triangulating the shape and using
+	 * {@link #dualFaces(IIncrementalTin) dualFaces()}, the faces are much more
+	 * regular, and fill the shape right up to its boundary.
+	 * 
+	 * @param shape      a polygonal shape; it may have holes
+	 * @param nPoints    number of points to generate, each of which has a face. The
+	 *                   number of faces may differ slightly: sharp corners of the
+	 *                   shape always have a point, and faces may be split where the
+	 *                   shape is narrow
+	 * @param iterations maximum number of optimisation iterations. Typically 10-50
+	 * @param seed       random seed
+	 * @return a GROUP PShape where each child shape is a single face
+	 * @since 2.3
+	 * @see #hotFaces(PShape, int, int)
+	 */
+	public static PShape hotFaces(final PShape shape, final int nPoints, final int iterations, final long seed) {
+		return styleFaces(HodgeOptimizedTriangulation.fromPolygon(shape, nPoints, iterations, seed));
+	}
+
+	private static PShape styleFaces(final PShape mesh) {
+		PGS_Conversion.setAllFillColor(mesh, Colors.WHITE);
+		PGS_Conversion.setAllStrokeColor(mesh, Colors.PINK, 2);
+		return mesh;
 	}
 
 	/**
