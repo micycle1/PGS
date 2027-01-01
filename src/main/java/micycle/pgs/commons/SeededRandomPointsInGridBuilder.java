@@ -3,8 +3,8 @@ package micycle.pgs.commons;
 import java.util.SplittableRandom;
 
 import org.locationtech.jts.geom.Coordinate;
-import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.MultiPoint;
 import org.locationtech.jts.math.MathUtil;
 import org.locationtech.jts.shape.random.RandomPointsInGridBuilder;
 
@@ -70,7 +70,7 @@ public class SeededRandomPointsInGridBuilder extends RandomPointsInGridBuilder {
 	}
 
 	@Override
-	public Geometry getGeometry() {
+	public MultiPoint getGeometry() {
 		int nCells = (int) Math.sqrt(numPts);
 		// ensure that at least numPts points are generated
 		if (nCells * nCells < numPts) {

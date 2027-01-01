@@ -43,23 +43,34 @@ class PGS_VoronoiTests {
 
 	@Test
 	void testAdditivelyWeightedVoronoi() {
-		assertValidVoronoi(PGS_Voronoi::additivelyWeightedVoronoi, true);
+		assertValidVoronoi(PGS_Voronoi::additivelyWeightedVoronoi);
 	}
 
 	@Test
 	void testMultiplicativelyWeightedVoronoi() {
-		assertValidVoronoi(PGS_Voronoi::multiplicativelyWeightedVoronoi, true);
+		assertValidVoronoi(PGS_Voronoi::multiplicativelyWeightedVoronoi);
+	}
+
+	@Test
+	void testConstrainedVoronoiConformity() {
+		// has cells both inside and crossing the shape's boundary
+		PShape shape = PGS_Conversion.fromPVector(new PVector(100.1f, 150.3f), new PVector(910.7f, 90.9f), new PVector(600.3f, 880.1f), new PVector(100.1f, 150.3f));
+		PShape vd = PGS_Voronoi.innerVoronoi(shape, sites);
+		assertTrue(vd.getChildCount() > 1);
+		assertTrue(PGS_ShapePredicates.isConformingMesh(vd));
+	}
+
+	@Test
+	void testAdditivelyWeightedVoronoiExternalSitesConformity() {
+		// sites outside the bounds cause some (but not all) cells to be clipped
+		PShape vd = PGS_Voronoi.additivelyWeightedVoronoi(sites, new double[] { 300.1, 300.1, 700.7, 700.7 });
+		assertTrue(vd.getChildCount() > 1);
+		assertTrue(PGS_ShapePredicates.isConformingMesh(vd));
 	}
 
 	private void assertValidVoronoi(BiFunction<Collection<PVector>, double[], PShape> op) {
 		PShape vd = op.apply(sites, bounds);
 		assertTrue(PGS_ShapePredicates.isConformingMesh(vd));
-		assertEquals(N, vd.getChildCount());
-	}
-
-	private void assertValidVoronoi(TriFunction<Collection<PVector>, double[], Boolean, PShape> op, boolean flag) {
-		PShape vd = op.apply(sites, bounds, flag);
-		assertTrue(PGS_ShapePredicates.isConformingMesh(vd), "Voronoi output is non-conforming");
 		assertEquals(N, vd.getChildCount());
 	}
 

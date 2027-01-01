@@ -46,17 +46,73 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-sonar-
             
-      - name: Build and analyze
+      - name: Build and verify
+        run: >-
+          mvn -B -Puber-jar verify -Dmaven.test.failure.ignore=false
+          -Dmaven.javadoc.skip=${{ github.event_name != 'push' || github.ref != 'refs/heads/master' }}
+            
+      - name: Install display dependencies
+        run: |
+          if ! dpkg -s xvfb xauth libgtk-3-0t64 >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgtk-3-0t64
+          fi
+          echo "$RUNNER_TEMP/processing" >> "$GITHUB_PATH"
+
+      - name: Cache Processing and FX2D
+        id: processing-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/processing
+            ~/sketchbook/libraries
+          key: ${{ runner.os }}-${{ runner.arch }}-processing-1293-4.3-fx2d-rev1280
+
+      - name: Install Processing and FX2D
+        if: steps.processing-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/processing" "$HOME/sketchbook/libraries"
+          curl -fsSL --retry 3 https://github.com/processing/processing4/releases/download/processing-1293-4.3/processing-4.3-linux-x64.tgz |
+            tar -xz --strip-components=1 -C "$RUNNER_TEMP/processing"
+          curl -fsSL --retry 3 https://github.com/processing/processing4-javafx/releases/download/rev1280/processing4-javafx.zip -o "$RUNNER_TEMP/fx.zip"
+          unzip -q "$RUNNER_TEMP/fx.zip" -d "$HOME/sketchbook/libraries"
+
+      - name: Run SonarQube and Processing smoke tests in parallel
+        shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
-          mvn -B -Puber-jar verify \
-            org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+          if [[ -z "${SONAR_TOKEN:-}" ]]; then
+            echo "::notice::Skipping SonarQube because SONAR_TOKEN is unavailable"
+            unset GITHUB_TOKEN SONAR_TOKEN
+            exec xvfb-run -a bash .github/test-examples.sh
+          fi
+
+          sonar_log="$RUNNER_TEMP/sonar.log"
+          mvn -B -Puber-jar org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
             -Dsonar.projectKey=micycle1_PTS \
-            -Dsonar.java.source=17 \
-            -Dmaven.test.failure.ignore=false
-            
+            -Dsonar.java.source=17 > "$sonar_log" 2>&1 &
+          sonar_pid=$!
+          unset GITHUB_TOKEN SONAR_TOKEN
+
+          status=0
+          xvfb-run -a bash .github/test-examples.sh || {
+            echo "::error::Processing smoke tests failed"
+            status=1
+          }
+          sonar_status=0
+          wait "$sonar_pid" || sonar_status=$?
+          echo "::group::SonarQube analysis"
+          cat "$sonar_log"
+          echo "::endgroup::"
+          if (( sonar_status != 0 )); then
+            echo "::error::SonarQube analysis failed"
+            status=1
+          fi
+          exit "$status"
+
       - name: Upload JAR artifact
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@v4

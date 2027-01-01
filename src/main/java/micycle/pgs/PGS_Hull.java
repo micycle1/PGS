@@ -11,6 +11,7 @@ import org.locationtech.jts.algorithm.hull.ConcaveHullOfPolygons;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.Geometry;
 
+import micycle.pgs.commons.BoundaryAlphaShape;
 import micycle.pgs.commons.FastConvexHull;
 import processing.core.PShape;
 import processing.core.PVector;
@@ -133,7 +134,7 @@ public class PGS_Hull {
 	 * @param points
 	 * @param concavity a factor value between 0 and 1, specifying how concave the
 	 *                  output is (where 0 is maximal concavity)
-	 * @return
+	 * @return the concave hull shape
 	 * @since 1.1.0
 	 * @see #concaveHullBFS(List, double)
 	 * @see #concaveHullBFS2(List, double)
@@ -151,6 +152,10 @@ public class PGS_Hull {
 
 	/**
 	 * Computes the concave hull of a point set using a breadth-first method.
+	 * <p>
+	 * Note that <code>edgeLengthRatio</code> is squared before use, so that the
+	 * output changes more linearly as the value goes from 0 to 1 (e.g. a value of
+	 * 0.5 gives an effective ratio of 0.25).
 	 * 
 	 * @param points
 	 * @param edgeLengthRatio Sets the target maximum edge length ratio for the
@@ -161,7 +166,7 @@ public class PGS_Hull {
 	 *                        produces a concave hull of minimum area that is still
 	 *                        connected; 1.0 produces the convex hull.
 	 * 
-	 * @return
+	 * @return the concave hull shape
 	 * @since 1.1.0
 	 * @see #concaveHullDFS(List, double)
 	 * @see #concaveHullBFS2(List, double)
@@ -198,7 +203,7 @@ public class PGS_Hull {
 	 *                  near-optimal shape characterization across a wide range of
 	 *                  point distributions.
 	 *                  </ul>
-	 * @return
+	 * @return the concave hull shape
 	 * @see #concaveHullBFS(List, double)
 	 */
 	public static PShape concaveHullBFS2(List<PVector> points, double threshold) {
@@ -222,6 +227,30 @@ public class PGS_Hull {
 	}
 
 	/**
+	 * Reconstructs the shape that a point set represents, using the <i>Boundary
+	 * α-shape</i> method. Unlike the concave hull methods, this has no parameter to
+	 * tune, and the output may have holes and multiple disconnected parts.
+	 * <p>
+	 * The points may either lie along the outline of a shape (including the outlines
+	 * of any holes), or fill its interior. Which of these applies is determined
+	 * automatically from the points. For points that fill a single shape without
+	 * holes, {@link #concaveHullBFS(List, double) concaveHullBFS()} may give a
+	 * slightly tighter fit.
+	 * 
+	 * @param points the point set
+	 * @return a polygon, or a GROUP PShape of polygons if there are multiple parts.
+	 *         Empty if there are fewer than three points, or if they're all
+	 *         collinear
+	 * @since 2.3
+	 * @see #concaveHullBFS(List, double)
+	 */
+	public static PShape reconstructShape(Collection<PVector> points) {
+		final List<Coordinate> coords = new ArrayList<>(points.size());
+		points.forEach(p -> coords.add(new Coordinate(p.x, p.y)));
+		return toPShape(new BoundaryAlphaShape(coords).getShape());
+	}
+
+	/**
 	 * Computes a hull, having a variable level of convexity, of a shape.
 	 * <p>
 	 * When <code>convexity=0</code>, the original shape is reproduced (a pure
@@ -233,7 +262,7 @@ public class PGS_Hull {
 	 * @param convexity how convex the snap hull is, where 0 is the original shape
 	 *                  (no convexity, fully concave) and 1 forms the convex hull of
 	 *                  the shape's vertices
-	 * @return
+	 * @return the snap hull shape
 	 */
 	public static PShape snapHull(PShape shape, double convexity) {
 		convexity = Math.max(Math.min(convexity, 1), 0); // constrain 0...1

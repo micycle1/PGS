@@ -42,10 +42,13 @@ void draw() {
   }
 
   var holes = PGS_Processing.extractHoles(s);
-  holes = PGS_Morphology.buffer(holes, -50);
+  holes = PGS_Morphology.buffer(PGS_Processing.polygonize(holes), -50);
 
   // circle packing of the structure's holes
-  var c2 = PGS_CirclePacking.frontChainPack(holes, 6, 20, 1003130);
+  List<PVector> c2 = new ArrayList<PVector>();
+  for (PShape hole : PGS_Conversion.getChildren(holes)) {
+    c2.addAll(PGS_CirclePacking.frontChainPack(hole, 6, 20, 1003130));
+  }
   fill(palette.get(i + 3));
   stroke(palette.get(i + 4));
   shape(c2);

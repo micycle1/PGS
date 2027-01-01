@@ -2,11 +2,21 @@ package micycle.pgs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.Test;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
 
+import org.junit.jupiter.api.Test;
+import org.locationtech.jts.geom.LineString;
+import org.locationtech.jts.geom.Polygon;
+
+import micycle.hobbycurves.HobbyNetwork;
+import micycle.pgs.commons.PEdge;
 import processing.core.PShape;
+import processing.core.PVector;
 
 class PGS_ConstructionTests {
 
@@ -115,6 +125,89 @@ class PGS_ConstructionTests {
 		PShape sc = PGS_Construction.createSupercircle(0, 0, 20, 1);
 		assertNotNull(sc);
 		assertTrue(PGS_ShapePredicates.area(sc) > 0);
+	}
+
+	@Test
+	void testCreateSuperShapeIsPolygonWithMaxRadius() {
+		double[][] params = { { 5, 1, 1, 1 }, { 3, 4.5, 10, 10 }, { 8, 0.5, 0.5, 8 } };
+		for (double[] p : params) {
+			PShape s = PGS_Construction.createSuperShape(500, 500, 200, p[0], p[1], p[2], p[3]);
+			var g = PGS_Conversion.fromPShape(s);
+			assertTrue(g instanceof Polygon, "not a polygon: " + g.getGeometryType());
+			assertTrue(g.isValid());
+			assertTrue(g.getArea() > 0);
+			double maxR = 0;
+			for (var c : g.getCoordinates()) {
+				maxR = Math.max(maxR, Math.hypot(c.x - 500, c.y - 500));
+			}
+			assertEquals(200, maxR, 1e-3); // radius is the outermost point
+		}
+	}
+
+	@Test
+	void testCreateHobbyNetworkFromMST() {
+		List<PVector> points = PGS_PointSet.random(0, 0, 1000, 1000, 200, 1337);
+		PShape mst = PGS_PointSet.minimumSpanningTree(points);
+		List<PEdge> edges = PGS_SegmentSet.fromPShape(mst);
+
+		PShape network = PGS_Construction.createHobbyNetwork(mst, 0.5, 0.75);
+
+		// one curve per edge, in order, still joined at exactly the same vertices
+		assertEquals(points.size() - 1, network.getChildCount());
+		int curved = 0;
+		for (int i = 0; i < edges.size(); i++) {
+			PShape curve = network.getChild(i);
+			assertEquals(edges.get(i), new PEdge(curve.getVertex(0), curve.getVertex(curve.getVertexCount() - 1)));
+			assertTrue(PGS_Conversion.fromPShape(curve) instanceof LineString);
+			if (curve.getVertexCount() > 2) {
+				curved++;
+			}
+		}
+		assertTrue(curved > edges.size() / 2, "only " + curved + " edges are curved");
+	}
+
+	@Test
+	void testCreateHobbyNetworkMatchesLibrary() {
+		// same network, given as LINES and as a GROUP of paths
+		double[][] knots = { { 0, 0 }, { 100, 20 }, { 180, -40 }, { -90, 30 }, { 10, -120 } };
+		int[][] edges = { { 0, 1 }, { 1, 2 }, { 0, 3 }, { 0, 4 } };
+		PVector[] p = Arrays.stream(knots).map(k -> new PVector((float) k[0], (float) k[1])).toArray(PVector[]::new);
+		PShape lines = PGS_SegmentSet.toPShape(Arrays.stream(edges).map(e -> new PEdge(p[e[0]], p[e[1]])).toList());
+		PShape paths = PGS_Conversion.fromChildren(List.of(PGS_Conversion.fromPVector(p[0], p[1], p[2]), PGS_Conversion.fromPVector(p[3], p[0], p[4])));
+
+		double[][] beziers = new HobbyNetwork(knots, edges, 0.5, 0.75).getBeziers();
+		PShape expected = PGS_Conversion.fromChildren(Arrays.stream(beziers).map(b -> PGS_Conversion.fromCubicBezier( //
+				new PVector((float) b[0], (float) b[1]), new PVector((float) b[2], (float) b[3]), //
+				new PVector((float) b[4], (float) b[5]), new PVector((float) b[6], (float) b[7]))).toList());
+
+		assertTrue(PGS_ShapePredicates.equalsExact(expected, PGS_Construction.createHobbyNetwork(lines, 0.5, 0.75)));
+		PShape fromPaths = PGS_Construction.createHobbyNetwork(paths, 0.5, 0.75);
+		assertEquals(4, fromPaths.getChildCount());
+		assertEquals(PGS_ShapePredicates.length(expected), PGS_ShapePredicates.length(fromPaths), 0.1);
+	}
+
+	@Test
+	void testCreateHobbyNetworkRepeatedAndDegenerateEdges() {
+		PVector a = new PVector(0, 0), b = new PVector(100, 0), c = new PVector(100, 100);
+		PShape lines = PGS_SegmentSet.toPShape(List.of(new PEdge(a, b), new PEdge(b, a), new PEdge(b, b), new PEdge(b, c)));
+		assertEquals(2, PGS_Construction.createHobbyNetwork(lines, 0.5, 0).getChildCount());
+
+		assertEquals(0, PGS_Construction.createHobbyNetwork(PGS_SegmentSet.toPShape(List.of()), 0.5, 0).getChildCount());
+	}
+
+	@Test
+	void testCreateHobbyNetworkMesh() {
+		// has cycles, and faces share edges
+		PShape mesh = PGS_Triangulation.delaunayTriangulation(PGS_PointSet.random(0, 0, 500, 500, 30, 1337));
+		int uniqueEdges = new HashSet<>(PGS_SegmentSet.fromPShape(mesh)).size();
+		assertEquals(uniqueEdges, PGS_Construction.createHobbyNetwork(mesh, 0.5, 0.5).getChildCount());
+	}
+
+	@Test
+	void testCreateHobbyNetworkInvalidParameters() {
+		PShape line = PGS_SegmentSet.toPShape(List.of(new PEdge(0, 0, 100, 0)));
+		assertThrows(IllegalArgumentException.class, () -> PGS_Construction.createHobbyNetwork(line, 1.1, 0));
+		assertThrows(IllegalArgumentException.class, () -> PGS_Construction.createHobbyNetwork(line, 0.5, -0.1));
 	}
 
 }

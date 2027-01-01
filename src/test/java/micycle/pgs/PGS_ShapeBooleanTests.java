@@ -6,9 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.locationtech.jts.geom.Polygon;
 
 import processing.core.PConstants;
 import processing.core.PShape;
+import processing.core.PVector;
 
 class PGS_ShapeBooleanTests {
 
@@ -169,6 +171,26 @@ class PGS_ShapeBooleanTests {
 		assertTrue(combined.getChildCount() == 0);
 	}
 
+	@Test
+	void testSimpleSubtractSingleHole() {
+		PShape shell = createSquare(0, 0, 100);
+		PShape hole = createSquare(20, 20, 30);
+
+		// the hole should be subtracted once, whether or not it's within a GROUP
+		for (PShape holes : List.of(hole, PGS_Conversion.fromChildren(List.of(hole)))) {
+			PShape result = PGS_ShapeBoolean.simpleSubtract(shell, holes);
+			assertEquals(1, PGS_ShapePredicates.holes(result));
+			assertEquals(9100, PGS_ShapePredicates.area(result), 1e-6);
+		}
+	}
+
+	@Test
+	void testSimpleSubtractNoHoles() {
+		PShape result = PGS_ShapeBoolean.simpleSubtract(createSquare(0, 0, 100), new PShape(PConstants.GROUP));
+		assertEquals(0, PGS_ShapePredicates.holes(result));
+		assertEquals(10000, PGS_ShapePredicates.area(result), 1e-6);
+	}
+
 	private static PShape createSquare(float x, float y, float size) {
 		PShape s = new PShape(PShape.GEOMETRY);
 		s.beginShape();
@@ -187,6 +209,71 @@ class PGS_ShapeBooleanTests {
 		s.vertex(x2, y2);
 		s.endShape();
 		return s;
+	}
+
+	@Test
+	void testOverlapRegionsTouchingInputs() {
+		// a and b share an edge, so the a∩b overlay is a line, not a polygon
+		PShape a = createSquare(0, 0, 100);
+		PShape b = createSquare(100, 0, 100);
+		PShape c = createSquare(50, 50, 100);
+		PShape merged = PGS_ShapeBoolean.overlapRegions(List.of(a, b, c), true);
+		assertEquals(5000, PGS_ShapePredicates.area(merged), 1e-6);
+		PShape pairwise = PGS_ShapeBoolean.overlapRegions(List.of(a, b, c), false);
+		assertEquals(5000, PGS_ShapePredicates.area(pairwise), 1e-6);
+	}
+
+	@Test
+	void testIntersectMeshConformity() {
+		assertConforming(PGS_ShapeBoolean.intersectMesh(createOffGridMesh(), createOffGridArea()));
+	}
+
+	@Test
+	void testSubtractMeshConformity() {
+		assertConforming(PGS_ShapeBoolean.subtractMesh(createOffGridMesh(), createOffGridArea()));
+	}
+
+	@Test
+	void testOcclusionSubtractMeshConformity() {
+		// nothing overlaps, so the mesh should stay conforming
+		assertConforming(PGS_ShapeBoolean.occlusionSubtract(createOffGridMesh()));
+	}
+
+	@Test
+	void testIntersectMeshDropsLines() {
+		PShape mesh = PGS_Conversion.flatten(createSquare(0, 0, 10), createSquare(10, 0, 10));
+		// dips into the first face, but otherwise only touches the faces' edges
+		PShape area = PGS_Conversion.fromPVector(new PVector(-5, 10), new PVector(2, 10), new PVector(2, 5), new PVector(4, 5), new PVector(4, 10),
+				new PVector(25, 10), new PVector(25, 20), new PVector(-5, 20), new PVector(-5, 10));
+		PShape result = PGS_ShapeBoolean.intersectMesh(mesh, area);
+		assertTrue(PGS_Conversion.fromPShape(result) instanceof Polygon);
+		assertEquals(10, PGS_ShapePredicates.area(result), 1e-6);
+	}
+
+	@Test
+	void testSubtractMeshDropsRemovedFaces() {
+		PShape mesh = PGS_Conversion.flatten(createSquare(0, 0, 10), createSquare(10, 0, 10), createSquare(20, 0, 10), createSquare(30, 0, 10));
+		// first face is properly inside the area; second is covered, but touches its boundary
+		PShape area = PGS_Conversion.fromPVector(new PVector(-5, -5), new PVector(20, -5), new PVector(20, 15), new PVector(-5, 15), new PVector(-5, -5));
+		PShape result = PGS_ShapeBoolean.subtractMesh(mesh, area);
+		assertEquals(2, result.getChildCount());
+		assertEquals(200, PGS_ShapePredicates.area(result), 1e-6);
+	}
+
+	private static void assertConforming(PShape mesh) {
+		assertTrue(mesh.getChildCount() > 1);
+		assertTrue(PGS_ShapePredicates.isConformingMesh(mesh));
+	}
+
+	/** A conforming mesh whose coordinates don't lie on the PGS.PM grid. */
+	private static PShape createOffGridMesh() {
+		PShape mesh = PGS_Triangulation.delaunayTriangulation(PGS_PointSet.random(0, 0, 1000, 1000, 200, 0));
+		assertConforming(mesh);
+		return mesh;
+	}
+
+	private static PShape createOffGridArea() {
+		return PGS_Conversion.fromPVector(new PVector(200.1f, 250.3f), new PVector(810.7f, 190.9f), new PVector(700.3f, 780.1f), new PVector(200.1f, 250.3f));
 	}
 
 }

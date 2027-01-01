@@ -43,7 +43,7 @@ public final class GeometricMedian {
 	}
 
 	private static Coordinate initGuess(CoordinateXYZM[] points, int npoints) {
-		Coordinate guess = new Coordinate();
+		Coordinate guess = new Coordinate(0, 0, 0); // NOTE z is NaN by default
 		double mass = 0;
 		int i;
 		for (i = 0; i < npoints; i++) {
@@ -63,14 +63,15 @@ public final class GeometricMedian {
 		int i, iter;
 		double delta;
 		double sumCurr = 0, sumNext = 0;
-		boolean hit = false;
+		double hitWeight = 0; // weight of input points coincident with curr
 		double[] distances = new double[npoints];
 
 		sumCurr = calcWeightedDistances3d(curr, points, npoints, distances);
 
 		for (iter = 0; iter < maxIter; iter++) {
-			Coordinate next = new Coordinate();
+			Coordinate next = new Coordinate(0, 0, 0);
 			double denom = 0;
+			hitWeight = 0;
 
 			/* Calculate denom to get the next point */
 			for (i = 0; i < npoints; i++) {
@@ -84,7 +85,7 @@ public final class GeometricMedian {
 					next.setZ(next.getZ() + points[i].getZ() / distances[i]);
 					denom += 1.0 / distances[i];
 				} else {
-					hit = true;
+					hitWeight += points[i].getM();
 				}
 			}
 
@@ -112,10 +113,9 @@ public final class GeometricMedian {
 			 * Available online at the time of this writing at
 			 * http://www.stat.rutgers.edu/home/cunhui/papers/43.pdf
 			 */
-			if (hit) {
+			if (hitWeight > 0) {
 				double dx = 0, dy = 0, dz = 0;
 				double dSqr;
-				hit = false;
 
 				for (i = 0; i < npoints; i++) {
 					if (distances[i] > DBL_EPSILON) {
@@ -127,7 +127,7 @@ public final class GeometricMedian {
 
 				dSqr = Math.sqrt(dx * dx + dy * dy + dz * dz);
 				if (dSqr > DBL_EPSILON) {
-					double rInv = Math.max(0, 1.0 / dSqr); // note
+					double rInv = Math.min(1, hitWeight / dSqr); // 1 => curr is the median
 					next.x = (1.0 - rInv) * next.x + rInv * curr.x;
 					next.y = (1.0 - rInv) * next.y + rInv * curr.y;
 					next.setZ((1.0 - rInv) * next.getZ() + rInv * curr.getZ());
@@ -155,7 +155,8 @@ public final class GeometricMedian {
 		double weight = 0.0;
 		for (i = 0; i < npoints; i++) {
 			double dist = distance3dPtPt(curr, points[i]);
-			distances[i] = dist / points[i].getM();
+			// weightless points are infinitely far away (have no influence)
+			distances[i] = points[i].getM() > 0 ? dist / points[i].getM() : Double.POSITIVE_INFINITY;
 			weight += dist * points[i].getM();
 		}
 

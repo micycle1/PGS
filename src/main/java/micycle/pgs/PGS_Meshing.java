@@ -48,6 +48,7 @@ import micycle.pgs.PGS_Conversion.PShapeData;
 import micycle.pgs.color.Colors;
 import micycle.pgs.commons.AreaMerge;
 import micycle.pgs.commons.EdgePrunedFaces;
+import micycle.pgs.commons.HodgeOptimizedTriangulation;
 import micycle.pgs.commons.IncrementalTinDual;
 import micycle.pgs.commons.PEdge;
 import micycle.pgs.commons.PMesh;
@@ -170,9 +171,10 @@ public class PGS_Meshing {
 	 * greedy sparse spanner applied to a triangulation.
 	 * 
 	 * @param triangulation     a triangulation mesh
-	 * @param k                 the order of the spanner. Should be at least 1.
-	 *                          Higher numbers collapse more edges resulting in
-	 *                          larger faces, until a single face remains
+	 * @param k                 the order of the spanner. Should be at least 2
+	 *                          (smaller values are treated as 2). Higher numbers
+	 *                          collapse more edges resulting in larger faces, until
+	 *                          a single face remains
 	 * @param preservePerimeter whether to retain/preserve edges on the perimeter
 	 *                          even if they should be removed according to the
 	 *                          spanner condition
@@ -200,14 +202,148 @@ public class PGS_Meshing {
 	 * @param triangulation a triangulation mesh
 	 * @return a GROUP PShape where each child shape is a single face
 	 * @since 1.2.0
+	 * @see #hotFaces(IIncrementalTin, int)
 	 */
 	public static PShape dualFaces(final IIncrementalTin triangulation) {
-		// TODO SEE HOT: Hodge-Optimized Triangulations - use voronoi dual / HOT
 		final IncrementalTinDual dual = new IncrementalTinDual(triangulation);
 		final PShape dualMesh = dual.getMesh();
 		PGS_Conversion.setAllFillColor(dualMesh, Colors.WHITE);
 		PGS_Conversion.setAllStrokeColor(dualMesh, Colors.PINK, 2);
 		return dualMesh;
+	}
+
+	/**
+	 * Generates a mesh of polygonal faces that are the optimised dual of the given
+	 * triangulation, using <i>Hodge-Optimized Triangulations</i> (HOT), with up to
+	 * 30 optimisation iterations.
+	 * <p>
+	 * Unlike those of {@link #dualFaces(IIncrementalTin) dualFaces()} (which joins
+	 * triangle centroids), the faces cover the whole triangulation, right up to its
+	 * perimeter, and their edges are perpendicular to the triangulation edges they
+	 * cross.
+	 * 
+	 * @param triangulation a triangulation mesh
+	 * @return a GROUP PShape where each child shape is a single face
+	 * @since 2.3
+	 * @see #hotFaces(IIncrementalTin, int)
+	 */
+	public static PShape hotFaces(final IIncrementalTin triangulation) {
+		return hotFaces(triangulation, 30);
+	}
+
+	/**
+	 * Generates a mesh of polygonal faces that are the optimised dual of the given
+	 * triangulation, using <i>Hodge-Optimized Triangulations</i> (HOT).
+	 * <p>
+	 * Unlike those of {@link #dualFaces(IIncrementalTin) dualFaces()} (which joins
+	 * triangle centroids), the faces cover the whole triangulation, right up to its
+	 * perimeter, and their edges are perpendicular to the triangulation edges they
+	 * cross.
+	 * <p>
+	 * Each vertex of the triangulation is given a weight, and has one face (its
+	 * cell in the {@link PGS_Voronoi#powerDiagram(Collection) power diagram}). The
+	 * weights are optimised to draw each face vertex towards the centre of its
+	 * triangle, which lengthens the very short edges that Voronoi cells often have.
+	 * <p>
+	 * The positions and connectivity of the triangulation are preserved (though
+	 * line constraints in its interior may be crossed by faces), so the regularity
+	 * of the faces is limited by that of the triangulation. To have vertices move
+	 * too, use {@link #hotFaces(Collection, int)} or
+	 * {@link #hotFaces(PShape, int, int)}.
+	 * 
+	 * @param triangulation a triangulation mesh. It is not modified
+	 * @param iterations    maximum number of optimisation iterations. Typically
+	 *                      10-50; 0 gives the ordinary Voronoi dual
+	 * @return a GROUP PShape where each child shape is a single face
+	 * @since 2.3
+	 * @see #dualFaces(IIncrementalTin)
+	 */
+	public static PShape hotFaces(final IIncrementalTin triangulation, final int iterations) {
+		return styleFaces(HodgeOptimizedTriangulation.fromTin(triangulation, iterations));
+	}
+
+	/**
+	 * Generates a mesh of well-shaped polygonal faces from a collection of points,
+	 * using a barrier-based variant of <i>Hodge-Optimized Triangulations</i> (HOT).
+	 * <p>
+	 * The points are first spread out a little, then their positions and weights are
+	 * optimised together. The resulting faces are mostly hexagon-like with few short
+	 * edges, and cover the convex hull of the original points. Faces are smaller
+	 * where the points were denser, though less so than originally. Points at sharp
+	 * corners of the hull do not move, while others on (or very near to) the hull
+	 * slide along it.
+	 * <p>
+	 * Unlike {@link #dualFaces(IIncrementalTin) dualFaces()}, which takes a fixed
+	 * triangulation, points may move, which gives much more regular faces.
+	 * 
+	 * @param points     initial points; one per face. They are not modified
+	 * @param iterations maximum number of optimisation iterations. Typically 10-50
+	 * @return a GROUP PShape where each child shape is a single face
+	 * @since 2.3
+	 * @see #hotFaces(PShape, int, int)
+	 */
+	public static PShape hotFaces(final Collection<PVector> points, final int iterations) {
+		return styleFaces(HodgeOptimizedTriangulation.fromPoints(points, iterations));
+	}
+
+	/**
+	 * Fills a shape with a mesh of well-shaped polygonal faces, using a
+	 * barrier-based variant of <i>Hodge-Optimized Triangulations</i> (HOT).
+	 * <p>
+	 * The faces are mostly hexagons, of similar size and with few short edges.
+	 * Those along the boundary of the shape are cut in half by it, and are centred
+	 * on it.
+	 * <p>
+	 * Compared to triangulating the shape and using
+	 * {@link #dualFaces(IIncrementalTin) dualFaces()}, the faces are much more
+	 * regular, and fill the shape right up to its boundary.
+	 * 
+	 * @param shape      a polygonal shape; it may have holes
+	 * @param nPoints    number of points to generate, each of which has a face. The
+	 *                   number of faces may differ slightly: sharp corners of the
+	 *                   shape always have a point, and faces may be split where the
+	 *                   shape is narrow
+	 * @param iterations maximum number of optimisation iterations. Typically 10-50
+	 * @return a GROUP PShape where each child shape is a single face
+	 * @since 2.3
+	 * @see #hotFaces(PShape, int, int, long)
+	 */
+	public static PShape hotFaces(final PShape shape, final int nPoints, final int iterations) {
+		return hotFaces(shape, nPoints, iterations, System.nanoTime());
+	}
+
+	/**
+	 * Fills a shape with a mesh of well-shaped polygonal faces, using a
+	 * barrier-based variant of <i>Hodge-Optimized Triangulations</i> (HOT), with a
+	 * given random seed.
+	 * <p>
+	 * The faces are mostly hexagons, of similar size and with few short edges.
+	 * Those along the boundary of the shape are cut in half by it, and are centred
+	 * on it.
+	 * <p>
+	 * Compared to triangulating the shape and using
+	 * {@link #dualFaces(IIncrementalTin) dualFaces()}, the faces are much more
+	 * regular, and fill the shape right up to its boundary.
+	 * 
+	 * @param shape      a polygonal shape; it may have holes
+	 * @param nPoints    number of points to generate, each of which has a face. The
+	 *                   number of faces may differ slightly: sharp corners of the
+	 *                   shape always have a point, and faces may be split where the
+	 *                   shape is narrow
+	 * @param iterations maximum number of optimisation iterations. Typically 10-50
+	 * @param seed       random seed
+	 * @return a GROUP PShape where each child shape is a single face
+	 * @since 2.3
+	 * @see #hotFaces(PShape, int, int)
+	 */
+	public static PShape hotFaces(final PShape shape, final int nPoints, final int iterations, final long seed) {
+		return styleFaces(HodgeOptimizedTriangulation.fromPolygon(shape, nPoints, iterations, seed));
+	}
+
+	private static PShape styleFaces(final PShape mesh) {
+		PGS_Conversion.setAllFillColor(mesh, Colors.WHITE);
+		PGS_Conversion.setAllStrokeColor(mesh, Colors.PINK, 2);
+		return mesh;
 	}
 
 	/**
@@ -308,7 +444,7 @@ public class PGS_Meshing {
 	 * {@link #edgeCollapseQuadrangulation(IIncrementalTin, boolean)
 	 * <code>edgeCollapseQuadrangulation()</code>} on the same input.
 	 * 
-	 * @param triangulation     a triangulation mesh
+	 * @param tin               a triangulation mesh
 	 * @param preservePerimeter whether to preserve the perimeter of the input
 	 *                          triangulation; when true, retains edges that lie on
 	 *                          the perimeter of the triangulation mesh that would
@@ -435,7 +571,8 @@ public class PGS_Meshing {
 
 			seen.remove(t1);
 			seen.remove(t2);
-			var quad = PGS_ShapeBoolean.union(f1, f2);
+			// unionMesh() doesn't round coordinates, so quads conform with leftover triangles
+			var quad = PGS_ShapeBoolean.unionMesh(Arrays.asList(f1, f2));
 			return quad;
 		}).collect(Collectors.toList()); // modifiable list
 
@@ -456,7 +593,7 @@ public class PGS_Meshing {
 	 * @return a GROUP PShape where each child shape is a single face
 	 * @since 1.2.0
 	 */
-	public static PShape spiralQuadrangulation(List<PVector> points) {
+	public static PShape spiralQuadrangulation(Collection<PVector> points) {
 		SpiralQuadrangulation sq = new SpiralQuadrangulation(points);
 		return PGS.polygonizeNodedEdges(sq.getQuadrangulationEdges());
 	}
@@ -476,7 +613,7 @@ public class PGS_Meshing {
 	public static PShape nodeNonMesh(PShape shape) {
 		final List<SegmentString> segmentStrings = new ArrayList<>(shape.getChildCount() * 3);
 
-		for (PShape face : shape.getChildren()) {
+		PGS_Processing.apply(shape, face -> {
 			for (int i = 0; i < face.getVertexCount(); i++) {
 				final PVector a = face.getVertex(i);
 				final PVector b = face.getVertex((i + 1) % face.getVertexCount());
@@ -484,7 +621,7 @@ public class PGS_Meshing {
 					segmentStrings.add(PGS.createSegmentString(a, b));
 				}
 			}
-		}
+		});
 		return PGS.polygonizeSegments(segmentStrings, true);
 //		return PGS.polygonizeSegments(SegmentStringUtil.extractSegmentStrings(fromPShape(shape)), true);
 	}
@@ -649,7 +786,7 @@ public class PGS_Meshing {
 	 * @since 1.4.0
 	 */
 	public static PShape simplifyMesh(PShape mesh, double tolerance, boolean preservePerimeter) {
-		Geometry[] geometries = PGS_Conversion.getChildren(mesh).stream().map(s -> PGS_Conversion.fromPShape(s)).toArray(Geometry[]::new);
+		Geometry[] geometries = PGS_Processing.forEachShape(mesh, PGS_Conversion::fromPShape).toArray(Geometry[]::new);
 		CoverageSimplifier simplifier = new CoverageSimplifier(geometries);
 		Geometry[] output;
 		if (preservePerimeter) {
@@ -844,8 +981,8 @@ public class PGS_Meshing {
 	 * </li>
 	 * <li>Polygonisation:
 	 * <ul>
-	 * <li>Builds faces from the snapped linework and returns a flattened shape
-	 * containing faces, cut edges, and dangles.</li>
+	 * <li>If {@code polygonise} is true, builds faces from the snapped linework and
+	 * returns a flattened shape containing faces, cut edges, and dangles.</li>
 	 * </ul>
 	 * </li>
 	 * </ul>
@@ -856,17 +993,20 @@ public class PGS_Meshing {
 	 * </p>
 	 * <p>
 	 * For cleaning breaks between faces (gaps, overlaps, slivers, misaligned shared
-	 * edges) in an existing coverage, use {@link #fixBreaks(PShape, double, double)
+	 * edges) in an existing coverage, use {@link #fixBreaks(PShape, double)
 	 * fixBreaks()}.
 	 * </p>
 	 *
-	 * @param coverage  input coverage as a {@link PShape}; may include polygons and
-	 *                  broken boundary lines
-	 * @param tolerance maximum distance within which endpoints may be
-	 *                  clustered/snapped
+	 * @param coverage   input coverage as a {@link PShape}; may include polygons
+	 *                   and broken boundary lines
+	 * @param tolerance  maximum distance within which endpoints may be
+	 *                   clustered/snapped
+	 * @param polygonise whether to build faces from the snapped linework. If false,
+	 *                   the polygonisation step is skipped and the snapped input is
+	 *                   returned
 	 * @return a flattened {@link PShape} containing polygonal faces, and any
 	 *         remaining linework
-	 * @see #fixBreaks(PShape, double, double)
+	 * @see #fixBreaks(PShape, double)
 	 * @since 2.2
 	 */
 	@SuppressWarnings("unchecked")
@@ -919,7 +1059,7 @@ public class PGS_Meshing {
 	 * @see #fixBrokenFaces(PShape, double)
 	 */
 	public static PShape fixBreaks(PShape coverage, double maxGapWidth) {
-		var geoms = PGS_Conversion.getChildren(coverage).stream().map(f -> fromPShape(f)).filter(q -> q != null).toList();
+		var geoms = PGS_Processing.forEachShape(coverage, PGS_Conversion::fromPShape);
 
 		var clean = fixBreaks(geoms, maxGapWidth);
 
@@ -937,7 +1077,8 @@ public class PGS_Meshing {
 		cleaner.setGapMaximumWidth(maxGapWidth);
 		cleaner.clean();
 
-		return Arrays.asList(cleaner.getResult());
+		// ring start vertices vary between calls, so normalise for repeatable output
+		return Arrays.stream(cleaner.getResult()).map(Geometry::norm).toList();
 	}
 
 	/**
@@ -945,12 +1086,13 @@ public class PGS_Meshing {
 	 * can be used to identify small gaps between faces that are meant to form a
 	 * valid mesh.
 	 * 
-	 * @param mesh mesh-like GROUP whose faces may have small gaps between them
+	 * @param faultyMesh mesh-like GROUP whose faces may have small gaps between
+	 *                   them
 	 * @since 2.0
-	 * @see #fixBreaks(PShape, double, double)
+	 * @see #fixBreaks(PShape, double)
 	 */
 	public static PShape findBreaks(PShape faultyMesh) {
-		Geometry[] geoms = PGS_Conversion.getChildren(faultyMesh).stream().map(f -> fromPShape(f)).filter(q -> q != null).toArray(Geometry[]::new);
+		Geometry[] geoms = PGS_Processing.forEachShape(faultyMesh, PGS_Conversion::fromPShape).toArray(Geometry[]::new);
 		var invalids = CoverageValidator.validate(geoms);
 		return PGS_Conversion.toPShape(Arrays.stream(invalids).filter(q -> q != null).toList());
 	}
@@ -997,11 +1139,11 @@ public class PGS_Meshing {
 
 	/**
 	 * Merges all faces in the given mesh that are smaller than a specified area
-	 * threshold into their larger neighbors, and repeats this process until no face
-	 * remains below the threshold.
+	 * threshold into their smallest adjacent face, and repeats this process until
+	 * no face remains below the threshold.
 	 * <p>
 	 * Holes in the original mesh are preserved; only small faces are absorbed into
-	 * adjacent larger faces.
+	 * adjacent faces.
 	 *
 	 * @param mesh          a PShape of type GROUP representing the input mesh. May
 	 *                      contain holes, which will be carried through.
@@ -1023,8 +1165,9 @@ public class PGS_Meshing {
 	 * faces.
 	 * <p>
 	 * If the input mesh has more faces than {@code remainingFaces}, the smallest
-	 * faces are iteratively merged into their larger neighbors until the total face
-	 * count is ≤ {@code remainingFaces}. Holes in the mesh are preserved.
+	 * faces are iteratively merged into their smallest adjacent face until the
+	 * total face count is ≤ {@code remainingFaces}. Holes in the mesh are
+	 * preserved.
 	 *
 	 * @param mesh           a PShape of type GROUP representing the input mesh. May
 	 *                       contain holes, which will be carried through.
@@ -1077,10 +1220,7 @@ public class PGS_Meshing {
 	 */
 	private static PShape applyOriginalStyling(final PShape newMesh, final PShape oldMesh) {
 		final PShapeData data = new PShapeData(oldMesh.getChildCount() > 0 ? oldMesh.getChild(0) : oldMesh); // note use first child
-		for (int i = 0; i < newMesh.getChildCount(); i++) {
-			data.applyTo(newMesh.getChild(i));
-		}
-		return newMesh;
+		return PGS_Processing.apply(newMesh, data::applyTo); // NOTE newMesh isn't a GROUP if it has a single face
 	}
 
 	private static PShape triToPShape(SimpleTriangle t) {

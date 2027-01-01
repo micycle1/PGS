@@ -3,10 +3,8 @@ package micycle.pgs;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.stream.Collectors;
 
@@ -15,21 +13,17 @@ import org.jgrapht.alg.matching.blossom.v5.KolmogorovWeightedMatching;
 import org.jgrapht.alg.matching.blossom.v5.KolmogorovWeightedPerfectMatching;
 import org.jgrapht.alg.matching.blossom.v5.ObjectiveSense;
 import org.locationtech.jts.algorithm.Orientation;
-import org.locationtech.jts.algorithm.RobustLineIntersector;
-import org.locationtech.jts.algorithm.locate.IndexedPointInAreaLocator;
 import org.locationtech.jts.dissolve.LineDissolver;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.LineSegment;
 import org.locationtech.jts.geom.LineString;
-import org.locationtech.jts.geom.Location;
 import org.locationtech.jts.geom.util.LinearComponentExtracter;
-import org.locationtech.jts.noding.MCIndexSegmentSetMutualIntersector;
 import org.locationtech.jts.noding.NodedSegmentString;
-import org.locationtech.jts.noding.SegmentIntersector;
-import org.locationtech.jts.noding.SegmentSetMutualIntersector;
 import org.locationtech.jts.noding.SegmentString;
 import org.locationtech.jts.noding.SegmentStringUtil;
+import org.locationtech.jts.operation.relateng.RelateNG;
+import org.locationtech.jts.operation.relateng.RelatePredicate;
 import org.tinfour.common.IIncrementalTin;
 
 import com.github.micycle1.geoblitz.IndexedLengthIndexedLine;
@@ -756,7 +750,7 @@ public class PGS_SegmentSet {
 	/**
 	 * Converts a collection of {@link micycle.pgs.commons.PEdge PEdges} into a
 	 * <code>LINES</code> shape.
-	 * 
+	 *
 	 * @param segments collection of segments
 	 * @return <code>LINES</code> shape representing segments
 	 */
@@ -785,7 +779,7 @@ public class PGS_SegmentSet {
 		return lines;
 	}
 
-	public static Map<PEdge, Integer> toBag(List<PEdge> edges) {
+	public static Map<PEdge, Integer> toBag(Collection<PEdge> edges) {
 		Map<PEdge, Integer> edgeBag = new HashMap<>(edges.size());
 		for (PEdge edge : edges) {
 			edgeBag.put(edge, edgeBag.getOrDefault(edge, 0) + 1);
@@ -854,15 +848,17 @@ public class PGS_SegmentSet {
 	}
 
 	/**
-	 * Extracts a list of unique PEdge segments representing the given shape.
+	 * Extracts a list of PEdge segments representing the given shape. Edges are not
+	 * de-duplicated: an edge shared by several faces of a mesh appears once per
+	 * face.
 	 * <p>
 	 * This method iterates through all the child shapes of the input shape,
 	 * creating PEdge segments for each pair of consecutive vertices.
 	 *
 	 * @param shape The shape from which to extract the edges. Supports holes and
 	 *              GROUP shapes.
-	 * @return A list of unique PEdge segments representing the edges of the input
-	 *         shape and its child shapes.
+	 * @return A list of PEdge segments representing the edges of the input shape
+	 *         and its child shapes.
 	 * @since 1.4.0
 	 */
 	public static List<PEdge> fromPShape(PShape shape) {
@@ -897,7 +893,7 @@ public class PGS_SegmentSet {
 	 * @return A new List of PEdges representing the stretched edges.
 	 * @since 1.4.0
 	 */
-	public static List<PEdge> stretch(List<PEdge> segments, double factor) {
+	public static List<PEdge> stretch(Collection<PEdge> segments, double factor) {
 		List<PEdge> stretchedEdges = new ArrayList<>(segments.size());
 
 		for (PEdge edge : segments) {
@@ -918,7 +914,7 @@ public class PGS_SegmentSet {
 	 * @param minLength the minimum segment length to keep
 	 * @return a filtered copy of input collection
 	 */
-	public static List<PEdge> filterByMinLength(List<PEdge> segments, double minLength) {
+	public static List<PEdge> filterByMinLength(Collection<PEdge> segments, double minLength) {
 		return segments.stream().filter(s -> s.length() >= minLength).collect(Collectors.toList());
 	}
 
@@ -933,7 +929,7 @@ public class PGS_SegmentSet {
 	 * @param fraction fraction of mean length to keep segments
 	 * @return a filtered copy of input collection
 	 */
-	public static List<PEdge> filterByAverageLength(List<PEdge> segments, double fraction) {
+	public static List<PEdge> filterByAverageLength(Collection<PEdge> segments, double fraction) {
 		final double lenAvg = segments.stream().mapToDouble(PEdge::length).average().orElse(0);
 		return segments.stream().filter(e -> e.length() > fraction * lenAvg && e.length() < 1 / fraction * lenAvg).collect(Collectors.toList());
 	}
@@ -947,7 +943,7 @@ public class PGS_SegmentSet {
 	 * @return a filtered copy of the input where axis-aligned segments have been
 	 *         removed
 	 */
-	public static List<PEdge> filterAxisAligned(List<PEdge> segments, double angleDelta) {
+	public static List<PEdge> filterAxisAligned(Collection<PEdge> segments, double angleDelta) {
 		List<PEdge> filtered = new ArrayList<>(segments);
 		filtered.removeIf(s -> {
 			double angle = Math.abs(FastAtan2.atan2(s.b.y - s.a.y, s.b.x - s.a.x)) % (Math.PI / 2);
@@ -974,7 +970,7 @@ public class PGS_SegmentSet {
 	 *         is at least {@code distance} apart.
 	 * @since 2.1
 	 */
-	public static List<PEdge> filterNear(List<PEdge> segments, double distance) {
+	public static List<PEdge> filterNear(Collection<PEdge> segments, double distance) {
 		List<PEdge> filtered = new ArrayList<>();
 		for (PEdge seg : segments) {
 			boolean tooClose = false;
@@ -994,67 +990,35 @@ public class PGS_SegmentSet {
 	/**
 	 * Retains line segments from a set of line segments that are wholly contained
 	 * within a given shape.
+	 * <p>
+	 * Segments may touch or run along the shape's boundary, but those that leave the
+	 * shape at any point (such as by crossing a concavity or a hole) are excluded.
 	 *
 	 * @param segments a list of line segments to check for containment within the
 	 *                 shape
-	 * @param shape    the polygonal shape to check for interior segments
-	 * @return a list of interior segments contained within the shape
+	 * @param shape    the polygonal shape to check for interior segments. If a GROUP
+	 *                 shape, its children are treated as a single merged area
+	 * @return a list of interior segments contained within the shape, in their
+	 *         original order
 	 * @since 1.4.0
 	 */
-	public static List<PEdge> getPolygonInteriorSegments(List<PEdge> segments, PShape shape) {
+	public static List<PEdge> getPolygonInteriorSegments(Collection<PEdge> segments, PShape shape) {
 		Geometry g = PGS_Conversion.fromPShape(shape);
-		final Collection<?> segmentStrings = SegmentStringUtil.extractBasicSegmentStrings(g);
-		final SegmentSetMutualIntersector mci = new MCIndexSegmentSetMutualIntersector(segmentStrings);
+		if (g.getNumGeometries() > 1) {
+			g = g.union(); // merge, so that segments may span faces that share an edge
+		}
+		final RelateNG relate = RelateNG.prepare(g);
 
-		Map<SegmentString, PEdge> map = new HashMap<>(segments.size());
-		segments.forEach(e -> map.put(PGS.createSegmentString(e.a, e.b), e));
-
-		List<PEdge> interiorSegments = new ArrayList<>();
-		IndexedPointInAreaLocator locator = new IndexedPointInAreaLocator(g);
-		RobustLineIntersector lineIntersector = new RobustLineIntersector();
-		Set<SegmentString> segSet = new HashSet<>(fromPEdges(segments));
-		Set<SegmentString> segSet2 = new HashSet<>();
-
-		mci.process(fromPEdges(segments), new SegmentIntersector() {
-			@Override
-			public void processIntersections(SegmentString e0, int segIndex0, SegmentString e1, int segIndex1) {
-				lineIntersector.computeIntersection(e0.getCoordinate(0), e0.getCoordinate(1), e1.getCoordinate(0), e1.getCoordinate(1));
-
-				if (lineIntersector.getIntersectionNum() > 0) { // no intersection -- either inside or outside
-					if (locator.locate(e0.getCoordinate(0)) != Location.EXTERIOR) { // one point is inside
-						interiorSegments.add(map.get(e1));
-					}
-				} else {
-					segSet2.add(e0);
-				}
-			}
-
-			@Override
-			public boolean isDone() {
-				return false;
-			}
-		});
-
-		segSet.removeAll(segSet2);
-		segSet.removeIf(s -> locator.locate(s.getCoordinate(1)) == Location.EXTERIOR || locator.locate(s.getCoordinate(0)) == Location.EXTERIOR);
-
-		return fromSegmentString(segSet);
+		return segments.stream().filter(s -> {
+			final LineString line = PGS.GEOM_FACTORY.createLineString(new Coordinate[] { PGS.coordFromPVector(s.a), PGS.coordFromPVector(s.b) });
+			return relate.evaluate(line, RelatePredicate.covers());
+		}).collect(Collectors.toList());
 	}
 
 	private static List<PEdge> toPEdges(Collection<LineSegment> segments) {
 		List<PEdge> edges = new ArrayList<>(segments.size());
 		segments.forEach(s -> {
 			PEdge e = new PEdge(s.p0.x, s.p0.y, s.p1.x, s.p1.y);
-			edges.add(e);
-		});
-
-		return edges;
-	}
-
-	private static List<PEdge> fromSegmentString(Collection<SegmentString> segments) {
-		List<PEdge> edges = new ArrayList<>(segments.size());
-		segments.forEach(s -> {
-			PEdge e = new PEdge(s.getCoordinate(0).x, s.getCoordinate(0).y, s.getCoordinate(1).x, s.getCoordinate(1).y);
 			edges.add(e);
 		});
 

@@ -34,10 +34,10 @@ public class EllipticFourierDesc {
 	 * Constructs a descriptor object for a given polygon and computes the
 	 * Elliptical Fourier Descriptors for it.
 	 * 
-	 * @param coords A two-dimensional array representing the vertices of the
-	 *               polygon. Each row contains the x and y coordinates of a vertex.
-	 * @param n      The number of Fourier descriptors to compute. This is also the
-	 *               number of harmonics used in the Fourier series. >=2.
+	 * @param ring The closed ring of the polygon.
+	 * @param n    The number of Fourier descriptors to compute. The first describes
+	 *             the position of the polygon, so n - 1 harmonics are used in the
+	 *             Fourier series. >=2.
 	 */
 	public EllipticFourierDesc(LinearRing ring, int n) {
 		this.xy = ring.getCoordinates();
@@ -50,8 +50,7 @@ public class EllipticFourierDesc {
 	 * Constructs a descriptor object for a given polygon and computes
 	 * <code>#vertices/2</code> Elliptical Fourier Descriptors for it.
 	 * 
-	 * @param x the x coordinates of the contour
-	 * @param y the y coordinates of the contour
+	 * @param ring The closed ring of the polygon.
 	 */
 	public EllipticFourierDesc(LinearRing ring) {
 		this(ring, ring.getNumPoints() / 2);
@@ -121,7 +120,7 @@ public class EllipticFourierDesc {
 	/**
 	 * Returns the polygon computed using all of this instance's EFD coefficients.
 	 * 
-	 * @return an array of (x,y) pairs that is the same length as the input polygon
+	 * @return an array of (x,y) pairs, having one more element than the input ring
 	 *
 	 */
 	public Coordinate[] createPolygon() {
@@ -129,11 +128,11 @@ public class EllipticFourierDesc {
 	}
 
 	/**
-	 * Creates the polygon corresponding to the nth harmonic.
+	 * Creates the polygon corresponding to the first n descriptors.
 	 * 
 	 * @param n >= 2.
-	 * @return an array of coordinates that has the same length as the input polygon
-	 *         vertices, and forms a closed ring
+	 * @return an array of coordinates that has one more element than the input
+	 *         ring, and forms a closed ring
 	 */
 	public Coordinate[] createPolygon(int n) {
 		if (m == 0) {

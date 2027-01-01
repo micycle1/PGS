@@ -62,9 +62,9 @@ public final class PGS_ShapePredicates {
 	 * considered to contain itself. Points of the inner shape that lie on the
 	 * boundary of the outer shape are considered to be contained.
 	 * 
-	 * @param outer
-	 * @param inner
-	 * @return
+	 * @param outer the containing shape
+	 * @param inner the shape to test for containment
+	 * @return true if {@code outer} contains {@code inner}
 	 */
 	public static boolean contains(PShape outer, PShape inner) {
 		return fromPShape(outer).covers(fromPShape(inner));
@@ -74,9 +74,9 @@ public final class PGS_ShapePredicates {
 	 * Determines whether a shape contains a point. Points that lie on the boundary
 	 * of the shape are considered to be contained.
 	 * 
-	 * @param shape
-	 * @param point
-	 * @return
+	 * @param shape the shape to test against
+	 * @param point the query point
+	 * @return true if the shape contains the point
 	 * @see #containsAllPoints(PShape, Collection)
 	 * @see #containsPoints(PShape, Collection)
 	 */
@@ -90,8 +90,8 @@ public final class PGS_ShapePredicates {
 	 * {@link #containsPoint(PShape, PVector) containsPoint()} repeatedly. Any
 	 * points that lie on the boundary of the shape are considered to be contained.
 	 * 
-	 * @param shape
-	 * @param points list of points to check
+	 * @param shape  the shape to test against
+	 * @param points the points to check
 	 * @return true if every point is contained within the shape
 	 */
 	public static boolean containsAllPoints(PShape shape, Collection<PVector> points) {
@@ -111,10 +111,10 @@ public final class PGS_ShapePredicates {
 	 * {@link #containsPoint(PShape, PVector) containsPoint()} repeatedly. Points
 	 * that lie on the boundary of the shape are considered to be contained.
 	 * 
-	 * @param shape
-	 * @param points list of points to check
-	 * @return a list of booleans corresponding to whether the shape contains the
-	 *         point at same index
+	 * @param shape  the shape to test against
+	 * @param points the points to check
+	 * @return a list of booleans, one per input point (in iteration order), each
+	 *         true if the shape contains that point
 	 */
 	public static List<Boolean> containsPoints(PShape shape, Collection<PVector> points) {
 		final PointOnGeometryLocator pointLocator = new YStripesPointInAreaLocator(fromPShape(shape));
@@ -134,9 +134,10 @@ public final class PGS_ShapePredicates {
 	 * Using this method is faster than calling
 	 * {@link #containsPoint(PShape, PVector) containsPoint()} repeatedly.
 	 * 
-	 * @param shape
-	 * @param points list of points to check
-	 * @return a filtered view of the input points
+	 * @param shape  the shape to test against
+	 * @param points the points to check
+	 * @return a new list containing only the input points that lie within the
+	 *         shape
 	 */
 	public static List<PVector> findContainedPoints(PShape shape, Collection<PVector> points) {
 		final PointOnGeometryLocator pointLocator = new YStripesPointInAreaLocator(fromPShape(shape));
@@ -180,21 +181,21 @@ public final class PGS_ShapePredicates {
 	 * in common (from their area or perimeter).</li>
 	 * </ul>
 	 * 
-	 * @param a
-	 * @param b
-	 * @return
+	 * @param a the first shape
+	 * @param b the second shape
+	 * @return true if the shapes intersect
 	 */
 	public static boolean intersect(PShape a, PShape b) {
 		return fromPShape(a).intersects(fromPShape(b));
 	}
 
 	/**
-	 * Determines whether the have at least one point in common, but where their
-	 * interiors do not intersect.
+	 * Determines whether two shapes touch: they have at least one point in common,
+	 * but their interiors do not intersect.
 	 * 
-	 * @param a
-	 * @param b
-	 * @return
+	 * @param a the first shape
+	 * @param b the second shape
+	 * @return true if the shapes touch
 	 */
 	public static boolean touch(PShape a, PShape b) {
 		return fromPShape(a).touches(fromPShape(b));
@@ -203,9 +204,9 @@ public final class PGS_ShapePredicates {
 	/**
 	 * Computes the minimum distance between two shapes.
 	 * 
-	 * @param a shape A
-	 * @param b shape B
-	 * @return
+	 * @param a the first shape
+	 * @param b the second shape
+	 * @return the minimum distance between the shapes; 0 if they intersect
 	 */
 	public static double distance(PShape a, PShape b) {
 		return fromPShape(a).distance(fromPShape(b));
@@ -214,8 +215,8 @@ public final class PGS_ShapePredicates {
 	/**
 	 * Computes the area of the given shape.
 	 * 
-	 * @param shape
-	 * @return
+	 * @param shape the shape to measure
+	 * @return the area of the shape; 0 for lineal shapes
 	 */
 	public static double area(PShape shape) {
 		return fromPShape(shape).getArea();
@@ -225,8 +226,9 @@ public final class PGS_ShapePredicates {
 	 * Computes the ratio (density) of the shape's area compared to the area of its
 	 * envelope.
 	 * 
-	 * @param shape
-	 * @return Density value. A rectangular shape will have a value of 1.
+	 * @param shape the shape to measure
+	 * @return density value, in [0, 1]; an axis-aligned rectangle has a value of
+	 *         1
 	 */
 	public static double density(PShape shape) {
 		Geometry g = fromPShape(shape);
@@ -237,13 +239,11 @@ public final class PGS_ShapePredicates {
 	 * Computes the centroid of a shape. A centroid is the center of mass of the
 	 * shape.
 	 * <p>
-	 * If the input is a polygon, the centroid will always lie inside it. For other
-	 * shapes, this may not be the case.
+	 * Note that the centroid of a concave polygon (or a polygon with holes) may lie
+	 * outside of it.
 	 * 
-	 * @param shape the PShape object representing the shape for which the centroid
-	 *              is to be computed
-	 * @return a PVector representing the centroid of the shape, or null if the
-	 *         shape's geometry is empty
+	 * @param shape the shape for which to compute the centroid
+	 * @return the centroid of the shape, or null if the shape is empty
 	 */
 	public static PVector centroid(PShape shape) {
 		Point point = fromPShape(shape).getCentroid();
@@ -257,10 +257,9 @@ public final class PGS_ShapePredicates {
 	 * Computes the center of the bounding box of a shape. The bounding box is the
 	 * smallest rectangle that completely contains the shape.
 	 *
-	 * @param shape the PShape object representing the shape for which the bounding
-	 *              box center is to be computed
-	 * @return a PVector representing the center of the shape's bounding box, or
-	 *         null if the shape's geometry is empty
+	 * @param shape the shape for which to compute the bounding box center
+	 * @return the center of the shape's bounding box, or null if the shape is
+	 *         empty
 	 * @since 2.0
 	 */
 	public static PVector boundsCenter(PShape shape) {
@@ -278,19 +277,22 @@ public final class PGS_ShapePredicates {
 	 * shape vertices. If the input is a concave polygon, the median may not lie
 	 * inside it.
 	 * 
-	 * @param shape
-	 * @return median point
+	 * @param shape the shape whose vertices are used
+	 * @return the geometric median of the shape's vertices
 	 * @since 1.4.0
 	 */
 	public static PVector median(PShape shape) {
 		List<PVector> points = PGS_Conversion.toPVector(shape);
 		CoordinateXYZM[] wp = points.stream().map(p -> new CoordinateXYZM(p.x, p.y, 0, 1)).toArray(CoordinateXYZM[]::new);
-		Coordinate median = GeometricMedian.median(wp, 1e-3, 50);
+		Coordinate median = GeometricMedian.median(wp, 1e-9, 1000);
 		return new PVector((float) median.x, (float) median.y);
 	}
 
 	/**
 	 * Computes the horizontal width of a shape (the width of its bounding-box).
+	 * 
+	 * @param shape the shape to measure
+	 * @return the width of the shape's bounding box
 	 */
 	public static double width(PShape shape) {
 		return fromPShape(shape).getEnvelopeInternal().getWidth();
@@ -298,6 +300,9 @@ public final class PGS_ShapePredicates {
 
 	/**
 	 * Computes the vertical height of a shape (the height of its bounding-box).
+	 * 
+	 * @param shape the shape to measure
+	 * @return the height of the shape's bounding box
 	 */
 	public static double height(PShape shape) {
 		return fromPShape(shape).getEnvelopeInternal().getHeight();
@@ -305,7 +310,11 @@ public final class PGS_ShapePredicates {
 
 	/**
 	 * Returns the length of a shape. Linear shapes return their length; areal
-	 * shapes (polygons) return their perimeter.
+	 * shapes (polygons) return their perimeter (including the perimeter of any
+	 * holes).
+	 * 
+	 * @param shape the shape to measure
+	 * @return the length or perimeter of the shape
 	 */
 	public static double length(PShape shape) {
 		return fromPShape(shape).getLength();
@@ -313,11 +322,11 @@ public final class PGS_ShapePredicates {
 
 	/**
 	 * Returns the diameter of a shape. Diameter is the maximum distance between any
-	 * 2 coordinates on the shape perimeter; this is equal to the diameter of the
-	 * circumscribed circle.
+	 * 2 coordinates on the shape perimeter. Note this can be smaller than the
+	 * diameter of the minimum bounding circle.
 	 * 
-	 * @param shape
-	 * @return
+	 * @param shape the shape to measure
+	 * @return the diameter of the shape
 	 * @since 1.1.3
 	 */
 	public static double diameter(PShape shape) {
@@ -330,8 +339,8 @@ public final class PGS_ShapePredicates {
 	 * and 1, is equal to 1 if the polygon is perfectly circular and tends towards 0
 	 * for a segment.
 	 * 
-	 * @param shape
-	 * @return
+	 * @param shape a polygonal shape
+	 * @return the circularity index, in [0, 1]
 	 */
 	public static double circularity(PShape shape) {
 		final Polygon poly = (Polygon) fromPShape(shape);
@@ -342,7 +351,7 @@ public final class PGS_ShapePredicates {
 	/**
 	 * Measures the degree of similarity between two shapes using the Hausdorff
 	 * distance metric. The measure is normalized to lie in the range [0, 1]. Higher
-	 * measures indicate a great degree of similarity.
+	 * measures indicate a greater degree of similarity.
 	 * 
 	 * @param a first shape
 	 * @param b second shape
@@ -384,8 +393,8 @@ public final class PGS_ShapePredicates {
 	 * Measures the sphericity of a shape; the ratio of the maximum inscribed circle
 	 * to the minimum bounding circle.
 	 * 
-	 * @param shape
-	 * @return a value in [0, 1]
+	 * @param shape a polygonal shape
+	 * @return the sphericity, in [0, 1], where 1 is a perfect circle
 	 */
 	public static double sphericity(final PShape shape) {
 		Geometry g = fromPShape(shape);
@@ -404,7 +413,7 @@ public final class PGS_ShapePredicates {
 	 * indicates a highly elongated shape, while a value of 0 indicates a square or
 	 * nearly square shape.
 	 * 
-	 * @param shape
+	 * @param shape the shape to measure
 	 * @return a value in the range [0, 1], where 1 represents high elongation and 0
 	 *         represents no elongation
 	 */
@@ -423,10 +432,10 @@ public final class PGS_ShapePredicates {
 
 	/**
 	 * Computes the convexity of a shape using a simple area-based measure of
-	 * convexity.
+	 * convexity: the ratio of the shape's area to the area of its convex hull.
 	 * 
-	 * @param shape
-	 * @return a value in [0, 1]
+	 * @param shape a polygonal shape
+	 * @return the convexity, in [0, 1], where 1 is a convex shape
 	 * @since 1.4.0
 	 */
 	public static double convexity(PShape shape) {
@@ -441,6 +450,8 @@ public final class PGS_ShapePredicates {
 	 * Unlike <code>PShape.getVertexCount()</code> this method properly returns the
 	 * number of vertices in GROUP and primitive shapes.
 	 * 
+	 * @param shape the shape to count the vertices of
+	 * @return the total number of vertices
 	 * @since 2.1
 	 */
 	public static int vertexCount(PShape shape) {
@@ -508,7 +519,7 @@ public final class PGS_ShapePredicates {
 	}
 
 	/**
-	 * Computes the minimum/interior angle of a polygon.
+	 * Computes the minimum/smallest interior angle of a polygon.
 	 *
 	 * @param shape simple polygonal shape
 	 * @return the smallest interior angle in the range [0, 2*PI]
@@ -632,7 +643,7 @@ public final class PGS_ShapePredicates {
 	 * 
 	 * @param a shape a
 	 * @param b shape b
-	 * @return true the shapes are exactly equal in their normalized form
+	 * @return true if the shapes are exactly equal in their normalized form
 	 * @since 1.3.0
 	 * @see #equalsExact(PShape, PShape)
 	 * @see #equalsTopo(PShape, PShape)
@@ -652,7 +663,7 @@ public final class PGS_ShapePredicates {
 	 * @return true if the two shapes are topologically equal
 	 * @since 1.3.0
 	 * @see #equalsExact(PShape, PShape)
-	 * @see #equalsTopo(PShape, PShape)
+	 * @see #equalsNorm(PShape, PShape)
 	 */
 	public static boolean equalsTopo(PShape a, PShape b) {
 		return fromPShape(a).equalsTopo(fromPShape(b));
@@ -681,6 +692,9 @@ public final class PGS_ShapePredicates {
 	/**
 	 * Checks whether a shape is simple. A shape is simple if it has no points of
 	 * self-tangency, self-intersection or other anomalous points.
+	 * 
+	 * @param shape the shape to test
+	 * @return true if the shape is simple
 	 */
 	public static boolean isSimple(PShape shape) {
 		return fromPShape(shape).isSimple();
@@ -689,11 +703,42 @@ public final class PGS_ShapePredicates {
 	/**
 	 * Determines whether a shape is convex. A shape is convex if its interior
 	 * angles are all less than or equal to 180°.
+	 * 
+	 * @param shape the shape to test
+	 * @return true if the shape is a convex polygon; false otherwise (including
+	 *         for non-polygonal shapes)
 	 */
 	public static boolean isConvex(PShape shape) {
-		final Geometry g = fromPShape(shape);
-		final double area = g.getArea();
-		return ((g.convexHull().getArea() - area) / area < 0.001);
+		Geometry g = fromPShape(shape);
+		if (g instanceof Polygon) {
+			return isConvex((Polygon) g);
+		}
+		return false;
+	}
+
+	static boolean isConvex(Polygon polygon) {
+		Coordinate[] ring = polygon.getExteriorRing().getCoordinates();
+
+		int n = ring.length - 1;
+		int orientation = 0;
+
+		for (int i = 0; i < n; i++) {
+			Coordinate a = ring[i];
+			Coordinate b = ring[(i + 1) % n];
+			Coordinate c = ring[(i + 2) % n];
+
+			int turn = Orientation.index(a, b, c);
+
+			if (turn != 0) {
+				if (orientation != 0 && turn != orientation) {
+					return false;
+				}
+
+				orientation = turn;
+			}
+		}
+
+		return true;
 	}
 
 	/**
@@ -709,7 +754,7 @@ public final class PGS_ShapePredicates {
 	 * @since 1.4.0
 	 */
 	public static boolean isConformingMesh(PShape mesh) {
-		Geometry[] geoms = PGS_Conversion.getChildren(mesh).stream().map(f -> fromPShape(f)).toArray(Geometry[]::new);
+		Geometry[] geoms = PGS_Processing.forEachShape(mesh, PGS_Conversion::fromPShape).toArray(Geometry[]::new);
 		return CoverageValidator.isValid(geoms);
 	}
 
@@ -729,8 +774,8 @@ public final class PGS_ShapePredicates {
 	 * such as zero-length lines, zero-area polygons, or overlapping vertices.
 	 * </ul>
 	 * 
-	 * @param shape The PShape to validate.
-	 * @return {@code true} if the shape is valid, {@code false} otherwise.
+	 * @param shape the shape to validate
+	 * @return {@code true} if the shape is valid, {@code false} otherwise
 	 * @since 1.4.0
 	 */
 	public static boolean isValid(PShape shape) {

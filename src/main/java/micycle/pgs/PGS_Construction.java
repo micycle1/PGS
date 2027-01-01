@@ -1,12 +1,17 @@
 package micycle.pgs;
 
+import static micycle.pgs.PGS_Conversion.fromPShape;
 import static micycle.pgs.PGS_Conversion.toPShape;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.locationtech.jts.geom.Coordinate;
@@ -28,6 +33,7 @@ import org.locationtech.jts.util.GeometricShapeFactory;
 
 import it.unimi.dsi.util.XoRoShiRo128PlusRandom;
 import micycle.hobbycurves.HobbyCurve;
+import micycle.hobbycurves.HobbyNetwork;
 import micycle.pgs.PGS_Contour.OffsetStyle;
 import micycle.pgs.color.Colors;
 import micycle.pgs.commons.BezierShapeGenerator;
@@ -127,7 +133,9 @@ public class PGS_Construction {
 	 * @param n       number of sides
 	 * @param centerX centre point X
 	 * @param centerY centre point Y
-	 * @param width   polygon width
+	 * @param width   circumradius of the polygon (the distance from its centre to
+	 *                each vertex). Note this is not the overall width, which is up
+	 *                to twice as large.
 	 * @return a PShape representing a regular polygon
 	 * @since 2.0
 	 */
@@ -153,10 +161,11 @@ public class PGS_Construction {
 	 * roundness:
 	 * <ul>
 	 * <li><b>power &lt; 1</b>: produces star-like (concave) forms</li>
-	 * <li><b>power = 1</b>: produces a square (with rounded corners due to
-	 * sampling)</li>
-	 * <li><b>power &gt; 1</b>: increasingly resembles a circle as power
-	 * increases</li>
+	 * <li><b>power = 1</b>: produces a diamond (a square rotated by 45°)</li>
+	 * <li><b>power = 2</b>: produces a circle; values between 1 and 2 lie between a
+	 * diamond and a circle</li>
+	 * <li><b>power &gt; 2</b>: increasingly resembles an axis-aligned square as
+	 * power increases</li>
 	 * </ul>
 	 * 
 	 * @param centerX  the x-coordinate of the supercircle center
@@ -164,7 +173,8 @@ public class PGS_Construction {
 	 * @param diameter the diameter of the supercircle (distance from side to side)
 	 * @param power    the exponent controlling the "circularity" (roundness or
 	 *                 squareness) of the shape; values &lt; 1 yield star-like
-	 *                 shapes, 1 is a square, values &gt; 1 become more circular
+	 *                 shapes, 1 is a diamond, 2 is a circle, and larger values tend
+	 *                 towards a square
 	 * @return a {@link PShape} representing the generated supercircle
 	 */
 	public static PShape createSupercircle(double centerX, double centerY, double diameter, double power) {
@@ -212,37 +222,35 @@ public class PGS_Construction {
 	 */
 	public static PShape createSuperShape(double centerX, double centerY, double radius, double m, double n1, double n2, double n3) {
 		// http://paulbourke.net/geometry/supershape/
+		final int points = 180;
+		final double angleInc = Math.PI * 2 / points;
+		final double[] radii = new double[points];
+		double maxR = 0;
+		for (int i = 0; i < points; i++) {
+			final double angle = i * angleInc;
+			double t1 = Math.pow(Math.abs(FastMath.cos(m * angle / 4)), n2);
+			double t2 = Math.pow(Math.abs(FastMath.sin(m * angle / 4)), n3);
+			double r = Math.pow(t1 + t2, 1 / n1);
+			radii[i] = Double.isFinite(r) ? r : 0;
+			maxR = Math.max(maxR, radii[i]);
+		}
+
 		PShape shape = new PShape(PShape.PATH);
 		shape.setFill(true);
 		shape.setFill(Colors.WHITE);
 		shape.beginShape();
-
-		final int points = 180;
-		final double angleInc = Math.PI * 2 / points;
-		double angle = 0;
-		while (angle < Math.PI * 2) {
-			double r;
-			double t1, t2;
-
-			t1 = FastMath.cos(m * angle / 4);
-			t1 = Math.abs(t1);
-			t1 = Math.pow(t1, n2);
-
-			t2 = FastMath.sin(m * angle / 4);
-			t2 = Math.abs(t2);
-			t2 = Math.pow(t2, n3);
-
-			r = Math.pow(t1 + t2, 1 / n1);
-			if (Math.abs(r) != 0) {
-				r *= radius; // multiply r (0...1) by (max) radius
-				// r = radius/r;
-				shape.vertex((float) (centerX + r * FastMath.cos(angle)), (float) (centerY + r * FastMath.sin(angle)));
+		if (maxR > 0) {
+			// scale so that the outermost point lies at exactly radius
+			final double scale = radius / maxR;
+			for (int i = 0; i < points; i++) {
+				if (radii[i] != 0) {
+					final double angle = i * angleInc;
+					final double r = radii[i] * scale;
+					shape.vertex((float) (centerX + r * FastMath.cos(angle)), (float) (centerY + r * FastMath.sin(angle)));
+				}
 			}
-
-			angle += angleInc;
 		}
-
-		shape.endShape();
+		shape.endShape(PConstants.CLOSE); // a closed path, so PGS treats it as a polygon
 		return shape;
 	}
 
@@ -252,9 +260,9 @@ public class PGS_Construction {
 	 * center.
 	 * <p>
 	 * The arc begins at the given orientation angle (measured from the 12 o'clock
-	 * position, in radians) and extends counterclockwise by the specified angular
-	 * size. If the arc angle is equal to or greater than 2&pi;, a full ellipse is
-	 * generated.
+	 * position, in radians) and extends clockwise (on screen) by the specified
+	 * angular size. If the arc angle is equal to or greater than 2&pi;, a full
+	 * ellipse is generated.
 	 * <p>
 	 * The resulting {@link PShape} is suitable for rendering a pie-slice or sector
 	 * from an ellipse or circle.
@@ -408,7 +416,9 @@ public class PGS_Construction {
 	 *
 	 * @param centerX  the x-coordinate of the blobbie center
 	 * @param centerY  the y-coordinate of the blobbie center
-	 * @param maxWidth the maximum width (diameter) of the blobbie
+	 * @param maxWidth the base width (mean diameter) of the blobbie. When
+	 *                 <code>a</code> or <code>b</code> are non-zero its lobes can
+	 *                 extend beyond this.
 	 * @param a        2-lobed deformation parameter; together with b, controls the
 	 *                 main shape undulations (<b>a + b < 1</b> for simple forms)
 	 * @param b        3-lobed deformation parameter; see note above
@@ -543,7 +553,8 @@ public class PGS_Construction {
 	 * 
 	 * @param centerX The x coordinate of the center of the gear
 	 * @param centerY The y coordinate of the center of the gear
-	 * @param radius  maximum radius of gear teeth
+	 * @param radius  mean radius of the gear, midway between the roots and tips of
+	 *                its teeth. The teeth extend approximately 10% beyond this.
 	 * @param n       number of gear teeth
 	 * @return the gear shape
 	 * @since 1.4.0
@@ -989,11 +1000,16 @@ public class PGS_Construction {
 
 	/**
 	 * Creates a Hilbert Curve shape, a type of plane-filling curve.
+	 * <p>
+	 * The curve is fitted to a centred square whose side is the smaller of
+	 * <code>width</code> and <code>height</code>, so it only fills these dimensions
+	 * when they are equal.
 	 * 
 	 * @param width  pixel width of the curve
 	 * @param height pixel height of the curve
 	 * @param order  order of the hilbert curve. should be at least 0
-	 * @return a stroked PATH PShape, anchored at (0, 0)
+	 * @return a stroked PATH PShape, centred within the rectangle having corners
+	 *         (0, 0) and (width, height)
 	 * @since 1.3.0
 	 */
 	public static PShape createHilbertCurve(double width, double height, int order) {
@@ -1060,29 +1076,96 @@ public class PGS_Construction {
 		double[][] beziers = curve.getBeziers();
 
 		List<PVector> curveVertices = Arrays.stream(beziers).parallel().flatMap(b -> {
-			// unpack the array into the 4 PVector points
-			int i = 0;
-			PVector p1 = new PVector((float) b[i++], (float) b[i++]);
-			PVector cp1 = new PVector((float) b[i++], (float) b[i++]);
-			PVector cp2 = new PVector((float) b[i++], (float) b[i++]);
-			PVector p2 = new PVector((float) b[i++], (float) b[i]);
-
-			PShape bezierShape = PGS_Conversion.fromCubicBezier(p1, cp1, cp2, p2);
-
-			return PGS_Conversion.toPVector(bezierShape).stream(); // to stream (for flattening)
+			return PGS_Conversion.toPVector(fromHobbyBezier(b)).stream(); // to stream (for flattening)
 		}).toList();
 
 		return PGS_Conversion.toPathPShape(curveVertices);
 	}
 
 	/**
+	 * Creates a Hobby Network from the edges of a shape. This generalises
+	 * {@link #createHobbyCurve(List, double) Hobby Curves} from paths to trees and
+	 * other networks: each straight edge is replaced by a smooth curve joining the
+	 * same two vertices, and the directions of all curves are solved for together.
+	 * <p>
+	 * Where two edges meet, the curve passes smoothly through the vertex. Where
+	 * three or more edges meet (a "junction"), the shape of the curves is governed
+	 * by the <code>stiffness</code> and <code>continuation</code> parameters.
+	 * <p>
+	 * The input is typically a tree, such as the output of
+	 * {@link PGS_PointSet#minimumSpanningTree(java.util.Collection)
+	 * minimumSpanningTree()}, but it may contain cycles and may be disconnected.
+	 * Edges are joined only where they share a vertex (edges that merely cross are
+	 * not), and repeated edges are used once.
+	 *
+	 * @param network      a lineal shape whose edges form the network (such as a
+	 *                     <code>LINES</code> shape, a path, or a GROUP of these).
+	 *                     The edges of polygons and meshes are accepted too.
+	 * @param stiffness    how strongly the curves that meet at a junction are
+	 *                     spread apart, between 0 and 1. At 0, each curve ends at
+	 *                     the junction independently of the others; at 1, curves
+	 *                     leave the junction at equal angles. A suitable default is
+	 *                     0.5. Has no effect if continuation is 1.
+	 * @param continuation how strongly curves flow through junctions, between 0 and
+	 *                     1. At 0, junctions are governed by stiffness alone; at 1,
+	 *                     by continuation alone. Higher values suit trees having
+	 *                     many short offshoots, whose main branches would otherwise
+	 *                     have a kink at each junction.
+	 * @return a GROUP PShape having one path per unique edge of the input, in the
+	 *         same order
+	 * @since 2.3
+	 */
+	public static PShape createHobbyNetwork(PShape network, double stiffness, double continuation) {
+		final Set<PEdge> uniqueEdges = new LinkedHashSet<>(PGS_SegmentSet.fromPShape(network));
+
+		final Map<PVector, Integer> knotIndices = new HashMap<>();
+		final List<PVector> knots = new ArrayList<>();
+		final int[][] edges = new int[uniqueEdges.size()][];
+		int i = 0;
+		for (PEdge edge : uniqueEdges) {
+			edges[i++] = new int[] { indexKnot(edge.a, knotIndices, knots), indexKnot(edge.b, knotIndices, knots) };
+		}
+
+		final HobbyNetwork hobbyNetwork = new HobbyNetwork(PGS_Conversion.toArray(knots), edges, stiffness, continuation);
+
+		return PGS_Conversion.fromChildren(Arrays.stream(hobbyNetwork.getBeziers()).map(PGS_Construction::fromHobbyBezier).toList());
+	}
+
+	/** Gets the index of a knot, first adding it to the list if it's new. */
+	private static int indexKnot(PVector knot, Map<PVector, Integer> indices, List<PVector> knots) {
+		return indices.computeIfAbsent(knot, k -> {
+			knots.add(k);
+			return knots.size() - 1;
+		});
+	}
+
+	/**
+	 * Converts a bezier curve from the Hobby Curves library (a flat array of start,
+	 * control point 1, control point 2 and end coordinates) to a path.
+	 */
+	private static PShape fromHobbyBezier(double[] b) {
+		int i = 0;
+		PVector p1 = new PVector((float) b[i++], (float) b[i++]);
+		PVector cp1 = new PVector((float) b[i++], (float) b[i++]);
+		PVector cp2 = new PVector((float) b[i++], (float) b[i++]);
+		PVector p2 = new PVector((float) b[i++], (float) b[i]);
+
+		return PGS_Conversion.fromCubicBezier(p1, cp1, cp2, p2);
+	}
+
+	/**
 	 * Creates a Sierpiński Carpet shape, a type of plane fractal.
+	 * <p>
+	 * The carpet is fitted to a centred square whose side is the smaller of
+	 * <code>width</code> and <code>height</code>, so it only fills these dimensions
+	 * when they are equal.
 	 * 
 	 * @param width  pixel width of the curve
 	 * @param height pixel height of the curve
 	 * @param order  the number of recursive subdivisions (at least 0, probably no
 	 *               more than 5)
-	 * @return carpet shape, anchored at (0, 0)
+	 * @return carpet shape, centred within the rectangle having corners (0, 0) and
+	 *         (width, height)
 	 * @since 1.3.0
 	 */
 	public static PShape createSierpinskiCarpet(double width, double height, int order) {
@@ -1097,11 +1180,16 @@ public class PGS_Construction {
 
 	/**
 	 * Creates a Koch Snowflake shape, a fractal curve.
+	 * <p>
+	 * The snowflake's width is the smaller of <code>width</code> and
+	 * <code>height</code>, and its height is approximately 15% larger than its
+	 * width, so it can extend beyond the given height.
 	 * 
-	 * @param width  pixel width of the curve's envelope
-	 * @param height pixel width of the curve's envelope
+	 * @param width  pixel width of the area in which to fit the curve
+	 * @param height pixel height of the area in which to fit the curve
 	 * @param order  the number of recursive subdivisions (at least 0)
-	 * @return snowflake shape, whose envelope is anchored at (0, 0)
+	 * @return snowflake shape, centred horizontally between 0 and
+	 *         <code>width</code>
 	 * @since 1.3.0
 	 */
 	public static PShape createKochSnowflake(double width, double height, int order) {

@@ -149,8 +149,9 @@ public final class PGS_Transformation {
 	}
 
 	/**
-	 * Resizes a shape (based on its envelope) to the given dimensions, relative to
-	 * its centroid.
+	 * Resizes a shape (based on its envelope) to the given dimensions. The output
+	 * is positioned such that the top-left corner of its envelope lies at the
+	 * origin (0, 0).
 	 * 
 	 * @param shape        the PShape to resize
 	 * @param targetWidth  width of the output copy
@@ -630,15 +631,17 @@ public final class PGS_Transformation {
 	}
 
 	/**
-	 * Shears a given shape by specified angles along the x and y axis and returns
+	 * Shears a given shape by specified factors along the x and y axis and returns
 	 * the result as a new PShape. Shapes are sheared around their relative position
 	 * to the origin.
 	 * 
 	 * @param shape  The shape to be sheared.
-	 * @param angleX The angle by which the shape should be sheared along the
-	 *               x-axis, in radians.
-	 * @param angleY The angle by which the shape should be sheared along the
-	 *               y-axis, in radians.
+	 * @param angleX The shear factor along the x-axis (not an angle): each point is
+	 *               displaced in x by this multiple of its y coordinate. For a
+	 *               shear angle θ, use <code>tan(θ)</code>.
+	 * @param angleY The shear factor along the y-axis (not an angle): each point is
+	 *               displaced in y by this multiple of its x coordinate. For a
+	 *               shear angle θ, use <code>tan(θ)</code>.
 	 * @return A new shape representing the sheared shape.
 	 */
 	public static PShape shear(PShape shape, double angleX, double angleY) {

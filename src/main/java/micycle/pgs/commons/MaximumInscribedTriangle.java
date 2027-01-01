@@ -156,7 +156,8 @@ public class MaximumInscribedTriangle {
 	}
 
 	/**
-	 * Reinitialize the bottom 10% of swarm particles around the best candidate.
+	 * Reinitialize the first 10% of swarm particles (by index, not by fitness)
+	 * around the best candidate.
 	 */
 	private void reinitializeWorstParticles(Swarm swarm) {
 		Particle[] particles = swarm.getParticles();

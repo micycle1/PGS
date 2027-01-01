@@ -69,12 +69,14 @@ public class GaussianLineSmoothing {
 		}
 
 		LineString src = line;
-		if (isClosed) {
+		if (isClosed && np >= 4) {
 			/*
 			 * LineString.norm() does not reorder coordinates so we norm with method below.
-			 * Output of Gaussian smoothing is sensitive to vertex order!
+			 * Output of Gaussian smoothing is sensitive to vertex order! Closed lines need
+			 * not be LinearRings (e.g. closed contour or merged lines), so normalise any
+			 * closed LineString.
 			 */
-			normalize((LinearRing) line, true);
+			normalize(line, true);
 		}
 
 		// Build a STABLE uniform arc-length grid:
@@ -360,7 +362,7 @@ public class GaussianLineSmoothing {
 		return a.distance(b);
 	}
 
-	private static void normalize(LinearRing ring, boolean clockwise) {
+	private static void normalize(LineString ring, boolean clockwise) {
 		if (ring.isEmpty()) {
 			return;
 		}

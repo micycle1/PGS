@@ -2,10 +2,6 @@ package micycle.pgs.commons;
 
 import java.util.Arrays;
 
-import org.apache.commons.math3.linear.Array2DRowRealMatrix;
-import org.apache.commons.math3.linear.EigenDecomposition;
-import org.apache.commons.math3.linear.RealMatrix;
-
 /**
  * Minimum Volume Enclosing Ellipsoid
  *
@@ -107,29 +103,29 @@ public class MinimumBoundingEllipse {
 		double[][] pup = multiply(multiply(points, U), transpose(points));
 		double[][] pupu = multiply(multiply(points, u), transpose(multiply(points, u)));
 		double[][] pup_pupu = minus(pup, pupu);
+		// the inverse of A, read first because inv() overwrites its input
+		final double sxx = d * pup_pupu[0][0];
+		final double sxy = d * (pup_pupu[0][1] + pup_pupu[1][0]) / 2;
+		final double syy = d * pup_pupu[1][1];
 		A = multiply(1 / d, inv(pup_pupu));
+		A[0][1] = A[1][0] = (A[0][1] + A[1][0]) / 2;
 
-		// Compute Eigen vectors and values
-		RealMatrix m = new Array2DRowRealMatrix(inv(A));
-		EigenDecomposition eig = new EigenDecomposition(m);
-		double[][] Ve = eig.getV().getData(); // eigenvalues
-		double[][] De = eig.getD().getData(); // right eigenvectors
-		reorderEigenVectors(De);
-		reorderEigenValues(Ve);
-
-		double[] v = sqrt(diag(De));
-
-		l1 = max(v);
-		int Ie = findMaxValueIndex(v, l1); // off by one from MatLab but I think it's ok here
-
-		double[] veig = new double[Ve.length];
-		for (int i = 0; i < veig.length; i++) {
-			veig[i] = Ve[Ie][i];
+		// The optimisation stops early, leaving some points slightly outside. Scale the
+		// ellipse so that it reaches the furthest point.
+		double reachSq = 0;
+		for (int i = 0; i < N; i++) {
+			final double x = points[0][i] - center[0];
+			final double y = points[1][i] - center[1];
+			reachSq = Math.max(reachSq, A[0][0] * x * x + 2 * A[0][1] * x * y + A[1][1] * y * y);
 		}
+		A = multiply(1 / reachSq, A);
 
-		thu = Math.atan2(veig[1], veig[0]);
-
-		l2 = v[setdiff(new int[] { 0, 1 }, Ie)];
+		// Semi-axes and orientation, from the eigenvalues of the (symmetric) inverse
+		final double mean = (sxx + syy) / 2;
+		final double diff = Math.hypot((sxx - syy) / 2, sxy);
+		l1 = Math.sqrt(reachSq * (mean + diff));
+		l2 = Math.sqrt(reachSq * Math.max(mean - diff, 0));
+		thu = 0.5 * Math.atan2(2 * sxy, sxx - syy);
 	}
 
 	/**
@@ -154,20 +150,23 @@ public class MinimumBoundingEllipse {
 	}
 
 	/**
-	 * Returns a list of coordinates that can be used to render the ellipse.
+	 * Returns a list of coordinates that can be used to render the ellipse. The
+	 * last coordinate repeats the first. The outline circumscribes the ellipse (its
+	 * edges touch the ellipse from outside), so it encloses all the points.
 	 *
-	 * @param numPoints The number of points used to represent the ellipse. The
-	 *                  higher the number the more dense the ellipse outline, the
-	 *                  more accurate the shape.
+	 * @param numPoints The number of points used to represent the ellipse (at least
+	 *                  4). The higher the number the more dense the ellipse
+	 *                  outline, the more accurate the shape.
 	 */
 	public double[][] getBoundingCoordinates(int numPoints) {
 
 		// tq=linspace(-pi,pi,50);
 		double[] tq = linspace(-Math.PI, Math.PI, numPoints);
+		final double scale = 1 / Math.cos(Math.PI / (numPoints - 1));
 
 		// U=[cos(thu) -sin(thu);sin(thu) cos(thu)]*[l1*cos(tq);l2*sin(tq)];
 		double[][] U = multiply(new double[][] { new double[] { Math.cos(thu), -Math.sin(thu) }, new double[] { Math.sin(thu), Math.cos(thu) } },
-				new double[][] { multiply(l1, cos(tq)), multiply(l2, sin(tq)) });
+				new double[][] { multiply(l1 * scale, cos(tq)), multiply(l2 * scale, sin(tq)) });
 
 		double[][] coords = transpose(U);
 		for (int i = 0; i < coords.length; i++) {
@@ -179,30 +178,6 @@ public class MinimumBoundingEllipse {
 		}
 
 		return coords;
-	}
-
-	/**
-	 * Eigen values generated from Apache Common Math and JAMA are different than
-	 * MatLab. The vectors are in the reverse order than expected. This function
-	 * will update the array to what we expect to see in MatLab.
-	 */
-	private void reorderEigenVectors(double[][] De) {
-		rotateMatrix(De);
-		rotateMatrix(De);
-	}
-
-	/**
-	 * Eigen values generated from Apache Common Math and JAMA are different than
-	 * MatLab. The vectors are in reverse order than expected and with an opposite
-	 * sign. This function will update the array to what we expect to see in MatLab.
-	 */
-	private void reorderEigenValues(double[][] Ve) {
-		rotateMatrix(Ve);
-		for (int i = 0; i < Ve.length; i++) {
-			for (int j = 0; j < Ve[i].length; j++) {
-				Ve[i][j] = -Ve[i][j];
-			}
-		}
 	}
 
 	private double[] linspace(double min, double max, int points) {
@@ -604,18 +579,6 @@ public class MinimumBoundingEllipse {
 		return out;
 	}
 
-	/**
-	 * Returns the square root of each element in a vector Reference:
-	 * https://www.mathworks.com/help/matlab/ref/sqrt.html
-	 */
-	private static double[] sqrt(double[] arr) {
-		double[] out = new double[arr.length];
-		for (int i = 0; i < out.length; i++) {
-			out[i] = Math.sqrt(arr[i]);
-		}
-		return out;
-	}
-
 	private static double[] cos(double[] arr) {
 		double[] out = new double[arr.length];
 		for (int i = 0; i < out.length; i++) {
@@ -630,44 +593,6 @@ public class MinimumBoundingEllipse {
 			out[i] = Math.sin(arr[i]);
 		}
 		return out;
-	}
-
-	/**
-	 * Partial implementation of setdiff
-	 */
-	private static int setdiff(int[] arr, int x) {
-		for (int i : arr) {
-			if (i != x) {
-				return i;
-			}
-		}
-		return 0; // ?
-	}
-
-	private static void rotateMatrix(double[][] mat) {
-		int N = mat[0].length;
-
-		// Consider all squares one by one
-		for (int x = 0; x < N / 2; x++) {
-			// Consider elements in group of 4 in
-			// current square
-			for (int y = x; y < N - x - 1; y++) {
-				// store current cell in temp variable
-				double temp = mat[x][y];
-
-				// move values from right to top
-				mat[x][y] = mat[y][N - 1 - x];
-
-				// move values from bottom to right
-				mat[y][N - 1 - x] = mat[N - 1 - x][N - 1 - y];
-
-				// move values from left to bottom
-				mat[N - 1 - x][N - 1 - y] = mat[N - 1 - y][x];
-
-				// assign temp to left
-				mat[N - 1 - y][x] = temp;
-			}
-		}
 	}
 
 }

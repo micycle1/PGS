@@ -1,5 +1,6 @@
 package micycle.pgs.commons;
 
+import org.locationtech.jts.geom.CoordinateFilter;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryFactory;
@@ -59,7 +60,11 @@ public final class OcclusionSubtract {
 	 * @param robust    whether to use {@link OverlayNGRobust} for differences
 	 */
 	public OcclusionSubtract(List<? extends Geometry> drawOrder, int smallK, boolean robust) {
-		this.drawOrder = drawOrder;
+		/*
+		 * Overlay rounds its output to the precision model, so round every input up
+		 * front. Otherwise untouched shapes wouldn't conform with subtracted ones.
+		 */
+		this.drawOrder = drawOrder.stream().map(OcclusionSubtract::roundedCopy).toList();
 		this.n = drawOrder.size();
 		this.smallK = smallK;
 		this.robust = robust;
@@ -70,7 +75,7 @@ public final class OcclusionSubtract {
 
 		// Build tree over polygonal occluders only (areal masking).
 		for (int i = 0; i < n; i++) {
-			Geometry g = drawOrder.get(i);
+			Geometry g = this.drawOrder.get(i);
 			if (g == null || g.isEmpty()) {
 				continue;
 			}
@@ -145,8 +150,8 @@ public final class OcclusionSubtract {
 	 * from lower items.
 	 * <p>
 	 * This method is parallel: each output element is computed independently.
-	 * Returns a list aligned with the input draw order (same size; elements may be
-	 * null).
+	 * Returns a list that follows the input draw order; null items are omitted, so
+	 * indices do not necessarily match those of the input.
 	 *
 	 * @return visible geometries after areal occlusion subtraction
 	 */
@@ -233,6 +238,19 @@ public final class OcclusionSubtract {
 			}
 		}
 		return rem;
+	}
+
+	/**
+	 * Copies a geometry, rounding its coordinates to its precision model.
+	 */
+	private static Geometry roundedCopy(Geometry g) {
+		if (g == null) {
+			return null;
+		}
+		final Geometry copy = g.copy();
+		copy.apply((CoordinateFilter) copy.getPrecisionModel()::makePrecise);
+		copy.geometryChanged();
+		return copy;
 	}
 
 	/**

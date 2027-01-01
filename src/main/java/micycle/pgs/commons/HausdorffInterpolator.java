@@ -100,12 +100,13 @@ public final class HausdorffInterpolator {
 
 	/**
 	 * Convenience overload that first estimates {@code d = d_H(A,B)}
-	 * (approximately) using {@link DiscreteHausdorffDistance}, then calls
-	 * {@link #interpolate(Geometry, Geometry, double, double, int)}.
+	 * (approximately) using {@link #estimateHausdorffDistance(Geometry, Geometry,
+	 * double)}, then calls {@link #interpolate(Geometry, Geometry, double, double,
+	 * int)}.
 	 * <p>
-	 * The estimate is sampling-based: smaller {@code densifyFraction} increases
-	 * sampling density along edges (slower, typically closer to the true Hausdorff
-	 * distance).
+	 * The estimate is sampling-based: a smaller (positive) {@code maxSegmentLength}
+	 * increases sampling density along edges (slower, typically closer to the true
+	 * Hausdorff distance).
 	 *
 	 * @param a                input geometry {@code A}
 	 * @param b                input geometry {@code B}
@@ -116,8 +117,7 @@ public final class HausdorffInterpolator {
 	 *                         vertices.
 	 * @param quadSegs         buffer roundness accuracy (quadrant segments)
 	 * @return the interpolated geometry using the estimated Hausdorff distance
-	 * @throws IllegalArgumentException if {@code densifyFraction} is not in
-	 *                                  {@code (0,1]}
+	 * @throws IllegalArgumentException if {@code alpha} is not in {@code [0,1]}
 	 */
 	public static Geometry interpolateUsingEstimatedHausdorff(Geometry a, Geometry b, double alpha, double maxSegmentLength, int quadSegs) {
 		double d = estimateHausdorffDistance(a, b, maxSegmentLength);
@@ -126,7 +126,9 @@ public final class HausdorffInterpolator {
 
 	/**
 	 * Estimates the (undirected) Hausdorff distance between {@code a} and {@code b}
-	 * using JTS {@link DiscreteHausdorffDistance}.
+	 * using {@link ProHausdorffDistance}. Unlike JTS {@link
+	 * DiscreteHausdorffDistance}, this considers only a subset of the points, so it
+	 * may underestimate the distance.
 	 *
 	 * @param a                input geometry {@code A}
 	 * @param b                input geometry {@code B}

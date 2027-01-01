@@ -52,9 +52,10 @@ public class SpiralIterator implements Iterator<PShape> {
 	// ───────────────────────────────────────────────────────────────────────────────
 	/**
 	 * Compute the spiral ordering of {@code allFaces}, beginning at
-	 * {@code startFace}. The returned list contains every face exactly once: first
-	 * the start face, then all faces 1 hop away (in a continuous edge‐first walk,
-	 * with angle‐based tie‐breaking), then all faces 2 hops away, etc.
+	 * {@code startFace}. The returned list contains every face that is reachable
+	 * from the start face exactly once (faces not connected to it are omitted):
+	 * first the start face, then all faces 1 hop away (in a continuous edge‐first
+	 * walk, with angle‐based tie‐breaking), then all faces 2 hops away, etc.
 	 *
 	 * @param startFace the face from which to begin the spiral; must be an element
 	 *                  of {@code allFaces}

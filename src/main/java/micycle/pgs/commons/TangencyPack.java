@@ -368,17 +368,6 @@ public class TangencyPack {
 		return error;
 	}
 
-	private double angleSum(final double rc, final List<Integer> flower) {
-		final int n = flower.size();
-		double sum = 0.0;
-		for (int j = 0; j < n; j++) {
-			int currentId = flower.get(j);
-			int nextId = flower.get((j + 1) % n);
-			sum += tangentAngle(rc, radiiArray[currentId], radiiArray[nextId]);
-		}
-		return sum;
-	}
-
 	private void computeCenters() {
 		if (interiorVertices.isEmpty()) {
 			circles = new ArrayList<>();

@@ -24,6 +24,10 @@ public final class MarchingSquares {
 	/**
 	 * Builds isolines by sampling a regular grid over a rectangle and evaluating a
 	 * user-provided height function z=f(x,y) at each sample.
+	 * <p>
+	 * If the size of the bounds is not a multiple of {@code sampleSpacing}, the
+	 * remaining strip (narrower than one spacing) along xmax and/or ymax is not
+	 * sampled.
 	 *
 	 * @param bounds               [xmin, ymin, xmax, ymax] of the sampling area
 	 * @param sampleSpacing        grid spacing in pixels (smaller = more detail,
@@ -38,6 +42,10 @@ public final class MarchingSquares {
 	/**
 	 * Builds isolines by sampling a regular grid over a rectangle and evaluating a
 	 * user-provided height function z=f(x,y) at each sample.
+	 * <p>
+	 * If the size of the bounds is not a multiple of {@code sampleSpacing}, the
+	 * remaining strip (narrower than one spacing) along xmax and/or ymax is not
+	 * sampled.
 	 *
 	 * @param bounds               [xmin, ymin, xmax, ymax] of the sampling area
 	 * @param sampleSpacing        grid spacing in pixels (smaller = more detail,
@@ -155,10 +163,13 @@ public final class MarchingSquares {
 	/**
 	 * Traces only the zero-contour (fn = 0) using marching squares. Useful for
 	 * implicit curves like Voronoi edges where you want f(x,y)=0 only.
+	 * <p>
+	 * If the size of the bounds is not a multiple of {@code sampleSpacing}, the
+	 * remaining strip (narrower than one spacing) along xmax and/or ymax is not
+	 * sampled.
 	 *
 	 * @param bounds        [xmin, ymin, xmax, ymax] of the sampling area
 	 * @param sampleSpacing grid spacing in pixels (smaller = more detail, slower)
-	 * @param smoothing     unused
 	 * @param fn            (x,y) -> value whose zero-set is traced
 	 * @return map of PShape -> level (always 0f)
 	 */
@@ -201,6 +212,41 @@ public final class MarchingSquares {
 			}
 		}
 
+		return isolineZeroRegularGrid(z, nx, ny, x0, y0, dx, dy);
+	}
+
+	/**
+	 * Traces only the zero-contour of a regular grid of data. Use this in place of
+	 * {@link #isolineZero(double[], double, DoubleBinaryOperator)} when the grid
+	 * can be filled more cheaply than by evaluating a function at each sample.
+	 * <p>
+	 * Samples span the bounds exactly: the first and last sample of each row lie on
+	 * xmin and xmax, and the first and last rows lie on ymin and ymax.
+	 *
+	 * @param z      row-major array of grid values (index = iy * nx + ix)
+	 * @param nx     number of points in x direction (at least 2)
+	 * @param ny     number of points in y direction (at least 2)
+	 * @param bounds [xmin, ymin, xmax, ymax] of the sampling area
+	 * @return map of PShape -> level (always 0f)
+	 */
+	public static Map<PShape, Float> isolineZero(float[] z, int nx, int ny, double[] bounds) {
+		if (bounds.length < 4) {
+			throw new IllegalArgumentException("bounds must be double[4] {xmin, ymin, xmax, ymax}");
+		}
+		if (nx < 2 || ny < 2) {
+			throw new IllegalArgumentException("nx and ny must be >= 2");
+		}
+		if (z.length != (long) nx * ny) {
+			throw new IllegalArgumentException("z must have nx * ny values");
+		}
+
+		final float dx = (float) ((bounds[2] - bounds[0]) / (nx - 1));
+		final float dy = (float) ((bounds[3] - bounds[1]) / (ny - 1));
+
+		return isolineZeroRegularGrid(z, nx, ny, (float) bounds[0], (float) bounds[1], dx, dy);
+	}
+
+	private static Map<PShape, Float> isolineZeroRegularGrid(float[] z, int nx, int ny, float x0, float y0, float dx, float dy) {
 		final int cellsX = nx - 1, cellsY = ny - 1;
 		final int cellCount = cellsX * cellsY;
 

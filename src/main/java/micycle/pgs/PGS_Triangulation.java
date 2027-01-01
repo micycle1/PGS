@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import org.jgrapht.graph.DefaultEdge;
-import org.jgrapht.graph.SimpleGraph;
 import org.jgrapht.graph.SimpleWeightedGraph;
 import org.locationtech.jts.algorithm.Orientation;
 import org.locationtech.jts.algorithm.locate.IndexedPointInAreaLocator;
@@ -105,13 +104,16 @@ public final class PGS_Triangulation {
 	 *                      boundary (from point set). With shapes, you'll probably
 	 *                      want to this to be true.
 	 * @param refinements   The number of triangulation refinement passes to
-	 *                      perform. Each pass inserts the centroids of every
-	 *                      existing triangle into the triangulation. Should be 0 or
-	 *                      greater (probably no more than 5).
+	 *                      perform. Each pass inserts the centroid of every
+	 *                      existing triangle having an area greater than 99 into
+	 *                      the triangulation (smaller triangles are not refined).
+	 *                      Should be 0 or greater (probably no more than 5).
 	 * @param pretty        Whether to maintain the Delaunay nature when
-	 *                      constraining the triangulation, and whether to check
-	 *                      that centroid locations lie within the shape during
-	 *                      refinement. When pretty=true, triangles in the
+	 *                      constraining the triangulation, and whether refinement
+	 *                      may insert centroids that lie outside the shape. When
+	 *                      pretty=false, only centroids that lie within the shape
+	 *                      are inserted (hence refinement has no effect if there is
+	 *                      no shape). When pretty=true, triangles in the
 	 *                      triangulation may be slightly more regular in
 	 *                      shape/size. There is a small performance overhead which
 	 *                      becomes more considerable at higher refinement levels.
@@ -185,13 +187,16 @@ public final class PGS_Triangulation {
 	 *                      boundary (from point set). With shapes, you'll probably
 	 *                      want to this to be true.
 	 * @param refinements   The number of triangulation refinement passes to
-	 *                      perform. Each pass inserts the centroids of every
-	 *                      existing triangle into the triangulation. Should be 0 or
-	 *                      greater (probably no more than 5).
+	 *                      perform. Each pass inserts the centroid of every
+	 *                      existing triangle having an area greater than 99 into
+	 *                      the triangulation (smaller triangles are not refined).
+	 *                      Should be 0 or greater (probably no more than 5).
 	 * @param pretty        Whether to maintain the Delaunay nature when
-	 *                      constraining the triangulation, and whether to check
-	 *                      that centroid locations lie within the shape during
-	 *                      refinement. When pretty=true, triangles in the
+	 *                      constraining the triangulation, and whether refinement
+	 *                      may insert centroids that lie outside the shape. When
+	 *                      pretty=false, only centroids that lie within the shape
+	 *                      are inserted (hence refinement has no effect if there is
+	 *                      no shape). When pretty=true, triangles in the
 	 *                      triangulation may be slightly more regular in
 	 *                      shape/size. There is a small performance overhead which
 	 *                      becomes more considerable at higher refinement levels.
@@ -267,15 +272,18 @@ public final class PGS_Triangulation {
 	 *                      boundary. If using a shape, it is recommended to set
 	 *                      this to true.
 	 * @param refinements   The number of times to subdivide the triangulation by
-	 *                      inserting the centroid of each triangle. Should be 0 or
-	 *                      greater, typically no more than 5.
+	 *                      inserting the centroid of each triangle having an area
+	 *                      greater than 99 (smaller triangles are not refined).
+	 *                      Should be 0 or greater, typically no more than 5.
 	 * @param pretty        Whether to maintain Delaunay nature when constraining
-	 *                      the triangulation and check that centroid locations are
-	 *                      within the shape during refinement. This can result in
-	 *                      more regular triangle shapes and sizes, but with a
-	 *                      performance overhead that increases with higher
-	 *                      refinement levels. Has no effect if
-	 *                      <code>constrain=false</code> and
+	 *                      the triangulation and whether refinement may insert
+	 *                      centroids that lie outside the shape. When false, only
+	 *                      centroids that lie within the shape are inserted (hence
+	 *                      refinement has no effect if there is no shape). Setting
+	 *                      this to true can result in more regular triangle shapes
+	 *                      and sizes, but with a performance overhead that
+	 *                      increases with higher refinement levels. Has no effect
+	 *                      if <code>constrain=false</code> and
 	 *                      <code>refinements=0</code>.
 	 * @return Triangulated Irregular Network object (mesh)
 	 * @see #delaunayTriangulation(PShape, Collection, boolean, int, boolean)
@@ -330,16 +338,20 @@ public final class PGS_Triangulation {
 	 *                            shape's boundary. If using a shape, it is
 	 *                            recommended to set this to true.
 	 * @param refinements         The number of times to subdivide the triangulation
-	 *                            by inserting the centroid of each triangle. Should
-	 *                            be 0 or greater, typically no more than 5.
+	 *                            by inserting the centroid of each triangle having
+	 *                            an area greater than 99 (smaller triangles are not
+	 *                            refined). Should be 0 or greater, typically no
+	 *                            more than 5.
 	 * @param pretty              Whether to maintain Delaunay nature when
-	 *                            constraining the triangulation and check that
-	 *                            centroid locations are within the shape during
-	 *                            refinement. This can result in more regular
-	 *                            triangle shapes and sizes, but with a performance
-	 *                            overhead that increases with higher refinement
-	 *                            levels. Has no effect if
-	 *                            <code>constrain=false</code> and
+	 *                            constraining the triangulation and whether
+	 *                            refinement may insert centroids that lie outside
+	 *                            the shape. When false, only centroids that lie
+	 *                            within the shape are inserted (hence refinement
+	 *                            has no effect if there is no shape). Setting this
+	 *                            to true can result in more regular triangle shapes
+	 *                            and sizes, but with a performance overhead that
+	 *                            increases with higher refinement levels. Has no
+	 *                            effect if <code>constrain=false</code> and
 	 *                            <code>refinements=0</code>.
 	 * @param insertShapeVertices Determines how input shape vertices are treated:
 	 *                            as part of the triangulation (=true), or as a
@@ -617,7 +629,6 @@ public final class PGS_Triangulation {
 	 * is represented as a separate Polygon.
 	 *
 	 * @param triangulation the IIncrementalTin object to convert
-	 * @param gf            geometry factory to use
 	 * @return a MultiPolygon containing one Polygon per triangle
 	 * @since 2.2
 	 */
@@ -661,8 +672,8 @@ public final class PGS_Triangulation {
 	 * @see #toTinfourGraph(IIncrementalTin)
 	 * @see #toDualGraph(IIncrementalTin)
 	 */
-	public static SimpleGraph<PVector, PEdge> toGraph(IIncrementalTin triangulation) {
-		final SimpleGraph<PVector, PEdge> graph = new SimpleWeightedGraph<>(PEdge.class);
+	public static SimpleWeightedGraph<PVector, PEdge> toGraph(IIncrementalTin triangulation) {
+		final SimpleWeightedGraph<PVector, PEdge> graph = new SimpleWeightedGraph<>(PEdge.class);
 		final boolean notConstrained = triangulation.getConstraints().isEmpty();
 		triangulation.edges().forEach(e -> {
 			if (notConstrained || e.isConstraintRegionMember()) {
@@ -691,8 +702,8 @@ public final class PGS_Triangulation {
 	 * @see #toGraph(IIncrementalTin)
 	 * @see #toDualGraph(IIncrementalTin)
 	 */
-	public static SimpleGraph<Vertex, IQuadEdge> toTinfourGraph(IIncrementalTin triangulation) {
-		final SimpleGraph<Vertex, IQuadEdge> graph = new SimpleWeightedGraph<>(IQuadEdge.class);
+	public static SimpleWeightedGraph<Vertex, IQuadEdge> toTinfourGraph(IIncrementalTin triangulation) {
+		final SimpleWeightedGraph<Vertex, IQuadEdge> graph = new SimpleWeightedGraph<>(IQuadEdge.class);
 		final boolean notConstrained = triangulation.getConstraints().isEmpty();
 		triangulation.edges().forEach(e -> {
 			if ((notConstrained || e.isConstraintRegionMember())) {
@@ -721,8 +732,8 @@ public final class PGS_Triangulation {
 	 * @return a simple weighted dual graph
 	 * @see #toTinfourGraph(IIncrementalTin)
 	 */
-	public static SimpleGraph<SimpleTriangle, DefaultEdge> toDualGraph(IIncrementalTin triangulation) {
-		final SimpleGraph<SimpleTriangle, DefaultEdge> graph = new SimpleWeightedGraph<>(DefaultEdge.class);
+	public static SimpleWeightedGraph<SimpleTriangle, DefaultEdge> toDualGraph(IIncrementalTin triangulation) {
+		final SimpleWeightedGraph<SimpleTriangle, DefaultEdge> graph = new SimpleWeightedGraph<>(DefaultEdge.class);
 		// vertex supplier required in some graph algorithms
 		QuadEdge dummy = new QuadEdge(0);
 		graph.setVertexSupplier(() -> new SimpleTriangle(null, dummy, dummy, dummy));

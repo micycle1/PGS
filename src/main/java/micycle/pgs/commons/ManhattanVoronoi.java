@@ -52,8 +52,7 @@ import org.locationtech.jts.geom.Polygon;
  * </ol>
  * </li>
  * <li><b>Post-process per site</b>: derive an ordered list of boundary vertices
- * for the clipped cell (and neighbor sites) from the site’s incident
- * bisectors.</li>
+ * for the clipped cell from the site’s incident bisectors.</li>
  * </ol>
  *
  * <p>
@@ -89,6 +88,7 @@ public final class ManhattanVoronoi {
 
 		// outputs filled by generate
 		public List<Coordinate> polygonPoints = new ArrayList<>();
+		// NOTE not currently filled (always empty)
 		public List<Site> neighbors = new ArrayList<>();
 
 		public Site(Coordinate site) {
